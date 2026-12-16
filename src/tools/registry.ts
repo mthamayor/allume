@@ -1,0 +1,155 @@
+import type { ComponentType } from 'react'
+
+export type CategoryId = 'video' | 'maps' | 'image' | 'pdf' | 'text' | 'units'
+
+export interface Category {
+  id: CategoryId
+  name: string
+  /** Big playful headline used on the home grid. */
+  tagline: string
+  /** Tailwind colour token name, see styles.css. */
+  color: CategoryId
+  /** Whether text on the category colour should be dark (true) or white (false). */
+  darkText: boolean
+}
+
+export interface Tool {
+  id: string
+  name: string
+  category: CategoryId
+  description: string
+  /** Extra words people might type into search. */
+  keywords: string[]
+  /** Loads the tool's page on demand, so each tool's code is only downloaded when opened. */
+  load?: () => Promise<{ default: ComponentType }>
+}
+
+export const categories: Category[] = [
+  { id: 'video', name: 'Video', tagline: 'Motion, made small.', color: 'video', darkText: false },
+  { id: 'maps', name: 'Maps & measure', tagline: 'Know your ground.', color: 'maps', darkText: true },
+  { id: 'image', name: 'Image', tagline: 'Pixels, sorted.', color: 'image', darkText: true },
+  { id: 'pdf', name: 'PDF & docs', tagline: 'Paperwork, done.', color: 'pdf', darkText: false },
+  { id: 'text', name: 'Text & code', tagline: 'Strings attached.', color: 'text', darkText: true },
+  { id: 'units', name: 'Units & calc', tagline: 'Do the maths.', color: 'units', darkText: false },
+]
+
+export const tools: Tool[] = [
+  {
+    id: 'mp4-to-gif',
+    name: 'MP4 → GIF',
+    category: 'video',
+    description: 'Turn a video clip into a looping GIF.',
+    keywords: ['gif', 'video', 'mp4', 'mov', 'webm', 'convert', 'animation', 'meme'],
+    load: () => import('./mp4-to-gif/Mp4ToGif'),
+  },
+  {
+    id: 'land-measure',
+    name: 'Land measure',
+    category: 'maps',
+    description: 'Draw on a map to get the area and perimeter of a plot.',
+    keywords: ['area', 'land', 'plot', 'acre', 'hectare', 'map', 'distance', 'survey', 'measure'],
+    load: () => import('./land-measure/LandMeasure'),
+  },
+  // Planned tools: listed so search and the home grid show what's coming.
+  {
+    id: 'trim-video',
+    name: 'Trim video',
+    category: 'video',
+    description: 'Cut a clip to length.',
+    keywords: ['cut', 'clip'],
+  },
+  {
+    id: 'compress-video',
+    name: 'Compress video',
+    category: 'video',
+    description: 'Make a video file smaller.',
+    keywords: ['shrink', 'size'],
+  },
+  {
+    id: 'image-resize',
+    name: 'Resize image',
+    category: 'image',
+    description: 'Change image dimensions.',
+    keywords: ['scale', 'crop', 'png', 'jpg'],
+  },
+  {
+    id: 'heic-to-jpg',
+    name: 'HEIC → JPG',
+    category: 'image',
+    description: 'Convert iPhone photos to JPG.',
+    keywords: ['iphone', 'photo', 'convert'],
+  },
+  {
+    id: 'pdf-merge',
+    name: 'Merge PDF',
+    category: 'pdf',
+    description: 'Combine PDFs into one file.',
+    keywords: ['combine', 'join'],
+  },
+  {
+    id: 'pdf-split',
+    name: 'Split PDF',
+    category: 'pdf',
+    description: 'Pull pages out of a PDF.',
+    keywords: ['extract', 'pages'],
+  },
+  {
+    id: 'json-format',
+    name: 'JSON formatter',
+    category: 'text',
+    description: 'Pretty-print and validate JSON.',
+    keywords: ['format', 'validate', 'code'],
+  },
+  {
+    id: 'qr-code',
+    name: 'QR code',
+    category: 'text',
+    description: 'Make a QR code from a link or text.',
+    keywords: ['qr', 'link'],
+  },
+  {
+    id: 'unit-convert',
+    name: 'Unit converter',
+    category: 'units',
+    description: 'Length, weight, temperature and more.',
+    keywords: ['convert', 'metric', 'imperial'],
+  },
+  {
+    id: 'currency',
+    name: 'Currency converter',
+    category: 'units',
+    description: 'Convert between currencies.',
+    keywords: ['money', 'exchange', 'fx'],
+  },
+]
+
+export const isReady = (tool: Tool): tool is Tool & { load: NonNullable<Tool['load']> } => Boolean(tool.load)
+
+export const getTool = (id: string | undefined) => tools.find((t) => t.id === id)
+
+export const getCategory = (id: CategoryId) => categories.find((c) => c.id === id)!
+
+export const toolsIn = (category: CategoryId) => tools.filter((t) => t.category === category)
+
+const STOP_WORDS = new Set(['to', 'into', 'a', 'an', 'the', 'my', 'of', 'from', 'for', 'convert'])
+
+/** Simple ranked search over names, categories and keywords. Ready tools rank first. */
+export function searchTools(query: string): Tool[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return tools.filter(isReady)
+  const words = q.split(/[\s→>]+/).filter((w) => w && !STOP_WORDS.has(w))
+  if (!words.length) return tools.filter(isReady)
+  const scored = tools
+    .map((tool) => {
+      const name = tool.name.toLowerCase()
+      const haystack = [name, getCategory(tool.category).name.toLowerCase(), ...tool.keywords].join(' ')
+      if (!words.every((w) => haystack.includes(w))) return null
+      let score = 0
+      if (name.startsWith(q)) score += 10
+      if (name.includes(q)) score += 5
+      if (isReady(tool)) score += 3
+      return { tool, score }
+    })
+    .filter((x): x is { tool: Tool; score: number } => x !== null)
+  return scored.sort((a, b) => b.score - a.score).map((x) => x.tool)
+}
