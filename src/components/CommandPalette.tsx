@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { Command } from 'cmdk'
 import { useNavigate } from 'react-router'
 import { getCategory, isReady, searchTools } from '../tools/registry'
-import { categoryIcons, SearchIcon } from './icons'
+import { categoryIcons, SearchIcon, StarIcon } from './icons'
+import { useFavourites } from '../lib/favourites'
 
 interface PaletteApi {
   open: (initialQuery?: string) => void
@@ -47,7 +48,14 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const results = useMemo(() => searchTools(query), [query])
+  const favourites = useFavourites()
+  // With nothing typed, pinned tools come first.
+  const results = useMemo(() => {
+    const found = searchTools(query)
+    if (query.trim()) return found
+    const rank = (id: string) => (favourites.includes(id) ? favourites.indexOf(id) : favourites.length)
+    return [...found].sort((a, b) => rank(a.id) - rank(b.id))
+  }, [query, favourites])
   const api = useMemo(() => ({ open }), [open])
 
   return (
@@ -103,6 +111,16 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
                   <span className="block font-semibold">{tool.name}</span>
                   <span className="block text-sm text-muted">{tool.description}</span>
                 </span>
+                {favourites.includes(tool.id) && (
+                  <StarIcon
+                    size={16}
+                    filled
+                    className="text-image"
+                    aria-label="Pinned"
+                    role="img"
+                    aria-hidden={undefined}
+                  />
+                )}
                 {!ready && (
                   <span className="rounded-full border border-edge-strong px-2.5 py-1 text-xs font-semibold text-muted">
                     Soon

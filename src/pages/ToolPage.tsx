@@ -2,7 +2,8 @@ import { useEffect } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { LogoMark } from '../components/Logo'
 import { ShortcutHint, useCommandPalette } from '../components/CommandPalette'
-import { categoryIcons } from '../components/icons'
+import { categoryIcons, StarIcon } from '../components/icons'
+import { toggleFavourite, useFavourites } from '../lib/favourites'
 import { categories, getCategory, getTool, isReady, toolsIn } from '../tools/registry'
 import { NotFound } from './NotFound'
 
@@ -11,6 +12,7 @@ export function ToolLayout() {
   const toolId = useLocation().pathname.split('/')[2]
   const tool = getTool(toolId)
   const palette = useCommandPalette()
+  const favourites = useFavourites()
 
   useEffect(() => {
     if (tool) document.title = `${tool.name} · Allume`
@@ -77,6 +79,18 @@ export function ToolLayout() {
           <span className="rounded-full border border-maps px-2.5 py-1 text-xs font-semibold text-maps">
             On‑device
           </span>
+          <button
+            type="button"
+            aria-pressed={favourites.includes(tool.id)}
+            aria-label={
+              favourites.includes(tool.id) ? `Unpin ${tool.name}` : `Pin ${tool.name} to your tools`
+            }
+            title={favourites.includes(tool.id) ? 'Pinned to your tools' : 'Pin to your tools'}
+            onClick={() => toggleFavourite(tool.id)}
+            className={`grid size-11 place-items-center rounded-full hover:bg-surface ${favourites.includes(tool.id) ? 'text-image' : 'text-muted'}`}
+          >
+            <StarIcon size={20} filled={favourites.includes(tool.id)} />
+          </button>
           <div className="flex-1" />
           <button
             type="button"

@@ -20,6 +20,8 @@ export interface Tool {
   description: string
   /** Extra words people might type into search. */
   keywords: string[]
+  /** File types the tool can open: MIME patterns ("video/*") or extensions (".kml"). Enables hand-offs. */
+  accepts?: string[]
   /** Loads the tool's page on demand, so each tool's code is only downloaded when opened. */
   load?: () => Promise<{ default: ComponentType }>
 }
@@ -40,6 +42,7 @@ export const tools: Tool[] = [
     category: 'video',
     description: 'Turn a video clip into a looping GIF.',
     keywords: ['gif', 'video', 'mp4', 'mov', 'webm', 'convert', 'animation', 'meme'],
+    accepts: ['video/*', '.mp4', '.mov', '.webm', '.mkv', '.m4v'],
     load: () => import('./mp4-to-gif/Mp4ToGif'),
   },
   {
@@ -47,7 +50,8 @@ export const tools: Tool[] = [
     name: 'Land measure',
     category: 'maps',
     description: 'Draw on a map to get the area and perimeter of a plot.',
-    keywords: ['area', 'land', 'plot', 'acre', 'hectare', 'map', 'distance', 'survey', 'measure'],
+    keywords: ['area', 'land', 'plot', 'acre', 'hectare', 'map', 'distance', 'survey', 'measure', 'kml'],
+    accepts: ['.kml', '.geojson', '.json', 'application/geo+json', 'application/vnd.google-earth.kml+xml'],
     load: () => import('./land-measure/LandMeasure'),
   },
   // Planned tools: listed so search and the home grid show what's coming.

@@ -1,8 +1,12 @@
 import { Link } from 'react-router'
 import { Logo } from '../components/Logo'
 import { ShortcutHint, useCommandPalette } from '../components/CommandPalette'
-import { SearchIcon } from '../components/icons'
-import { categories, isReady, tools, toolsIn, type Category } from '../tools/registry'
+import { categoryIcons, SearchIcon, StarIcon } from '../components/icons'
+import { FileDrop } from '../components/FileDrop'
+import { RecentWork } from '../components/RecentWork'
+import { useFavourites } from '../lib/favourites'
+import { useInstallPrompt } from '../lib/pwa'
+import { categories, getCategory, getTool, isReady, tools, toolsIn, type Category } from '../tools/registry'
 
 const readyCount = tools.filter(isReady).length
 
@@ -15,6 +19,7 @@ const principles = [
 
 export function Home() {
   const palette = useCommandPalette()
+  const install = useInstallPrompt()
 
   return (
     <div className="min-h-screen">
@@ -28,6 +33,16 @@ export function Home() {
             Why Allume
           </a>
         </nav>
+        <div className="flex-1" />
+        {install && (
+          <button
+            type="button"
+            onClick={install}
+            className="min-h-11 rounded-full bg-paper px-5 text-[15px] font-semibold text-ink"
+          >
+            Install app
+          </button>
+        )}
       </header>
 
       <main>
@@ -55,6 +70,10 @@ export function Home() {
               <ShortcutHint className="rounded-lg px-2.5 py-1.5 text-[13px]" />
             </button>
           </div>
+          <div className="mt-4 flex justify-end">
+            <FileDrop />
+          </div>
+          <PinnedTools />
         </section>
 
         <section id="tools" aria-label="Tools" className="mx-auto max-w-[1360px] px-6 pb-24 sm:px-10">
@@ -64,6 +83,8 @@ export function Home() {
             ))}
           </div>
         </section>
+
+        <RecentWork />
 
         <section id="why" className="border-t border-line">
           <div className="mx-auto max-w-[1360px] px-6 py-20 sm:px-10">
@@ -90,6 +111,37 @@ export function Home() {
         <span>Stop downloading apps for one job.</span>
       </footer>
     </div>
+  )
+}
+
+/** "Your tools": tools pinned with the star in a tool's header. */
+function PinnedTools() {
+  const favourites = useFavourites()
+  const pinned = favourites.map(getTool).filter((t) => t !== undefined && isReady(t))
+  if (!pinned.length) return null
+  return (
+    <nav aria-label="Your tools" className="mt-10 flex flex-wrap items-center gap-3">
+      <span className="mr-1 flex items-center gap-2 text-sm font-semibold text-muted">
+        <StarIcon size={16} filled className="text-image" /> Your tools
+      </span>
+      {pinned.map((tool) => {
+        const cat = getCategory(tool!.category)
+        const Icon = categoryIcons[cat.id]
+        return (
+          <Link
+            key={tool!.id}
+            to={`/tools/${tool!.id}`}
+            className="flex min-h-11 items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5 font-semibold"
+            style={{ background: `var(--color-${cat.color})`, color: cat.darkText ? '#0A0A0B' : '#fff' }}
+          >
+            <span className="grid size-8 place-items-center rounded-full bg-black/15">
+              <Icon size={16} />
+            </span>
+            {tool!.name}
+          </Link>
+        )
+      })}
+    </nav>
   )
 }
 

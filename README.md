@@ -43,6 +43,16 @@ The registry drives everything: the home grid, ⌘K search, the category rail an
    Tools without `load` show as "soon".
 3. Put pure logic in its own file with a `.test.ts` next to it.
 
+## Shared features
+
+- **History** (`src/lib/history.ts`): finished GIFs and measured shapes are saved in the browser's IndexedDB and
+  listed on the home page under "Pick up where you left off". Capped at 30 entries and 150 MB of files.
+- **Pinned tools** (`src/lib/favourites.ts`): the star in a tool's header; stored in localStorage.
+- **Hand-offs** (`src/lib/handoff.ts`): a tool declares the file types it `accepts` in the registry. Files dropped
+  on the home page open in the right tool, and a tool's output can be sent to the next one ("Then send it to…").
+- **Offline / install** (`vite-plugin-pwa`): the app is saved for offline use on first visit; the video engine is
+  saved after its first use. Only in production builds: try it with `npm run build && npm run preview`.
+
 ## Notable decisions
 
 - **Video (MP4 → GIF)** uses single-threaded ffmpeg.wasm, loaded on first use from jsDelivr (pinned version).
@@ -51,4 +61,8 @@ The registry drives everything: the home grid, ⌘K search, the category rail an
 - **Maps** use MapLibre GL with free, keyless sources: OpenFreeMap (OpenStreetMap data) and Esri World Imagery for
   satellite. Place search uses OpenStreetMap's Nominatim, which allows light use (max 1 request/second). Check each
   provider's terms before heavy production traffic.
+- **Satellite zoom** stops where Esri's imagery runs out at the current spot (checked with Esri's tilemap service),
+  so users never see "Map data not yet available". The street map can zoom further.
+- **Offline caching** stores OpenFreeMap street-map tiles that were viewed recently. Esri satellite tiles are not
+  stored, as their terms don't allow it.
 - **Hosting:** any static host. `public/_redirects` makes deep links work on Cloudflare Pages.

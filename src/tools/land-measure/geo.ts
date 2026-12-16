@@ -127,3 +127,121 @@ export function toKML(points: LngLat[], closed: boolean, name = closed ? 'Measur
 </kml>
 `
 }
+
+export interface Shape {
+  points: LngLat[]
+  closed: boolean
+}
+
+const isPair = (c: unknown): c is LngLat =>
+  Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'number'
+
+/** Drops the repeated closing point of a ring, if present. */
+function openRing(ring: LngLat[]): LngLat[] {
+  const first = ring[0]
+  const last = ring[ring.length - 1]
+  return first && last && ring.length > 1 && first[0] === last[0] && first[1] === last[1]
+    ? ring.slice(0, -1)
+    : ring
+}
+
+function shapeFromGeometry(
+  g: { type?: string; coordinates?: unknown; geometries?: unknown[] } | null | undefined,
+): Shape | null {
+  if (!g) return null
+  const c = g.coordinates as unknown[]
+  switch (g.type) {
+    case 'Polygon': {
+      const ring = (c?.[0] as unknown[]) ?? []
+      const pts = ring.filter(isPair).map(([lng, lat]) => [lng, lat] as LngLat)
+      return pts.length >= 4 ? { points: openRing(pts), closed: true } : null
+    }
+    case 'MultiPolygon':
+      return shapeFromGeometry({ type: 'Polygon', coordinates: c?.[0] })
+    case 'LineString': {
+      const pts = (c ?? []).filter(isPair).map(([lng, lat]) => [lng, lat] as LngLat)
+      return pts.length >= 2 ? { points: pts, closed: false } : null
+    }
+    case 'MultiLineString':
+      return shapeFromGeometry({ type: 'LineString', coordinates: c?.[0] })
+    case 'GeometryCollection':
+      for (const sub of g.geometries ?? []) {
+        const s = shapeFromGeometry(sub as typeof g)
+        if (s) return s
+      }
+      return null
+    default:
+      return null
+  }
+}
+
+/** Reads the first polygon or line from a GeoJSON document. */
+export function parseGeoJSON(text: string): Shape | null {
+  let doc: { type?: string; features?: { geometry?: unknown }[]; geometry?: unknown }
+  try {
+    doc = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (doc.type === 'FeatureCollection') {
+    for (const f of doc.features ?? []) {
+      const s = shapeFromGeometry(f.geometry as Parameters<typeof shapeFromGeometry>[0])
+      if (s) return s
+    }
+    return null
+  }
+  if (doc.type === 'Feature')
+    return shapeFromGeometry(doc.geometry as Parameters<typeof shapeFromGeometry>[0])
+  return shapeFromGeometry(doc as Parameters<typeof shapeFromGeometry>[0])
+}
+
+/** Reads the first polygon or line from a KML document (Google Earth, My Maps, and our own export). */
+export function parseKML(text: string): Shape | null {
+  const read = (tag: 'Polygon' | 'LineString') => {
+    const block = new RegExp(`<${tag}[\\s>][\\s\\S]*?</${tag}>`, 'i').exec(text)?.[0]
+    const coords = block && /<coordinates>([\s\S]*?)<\/coordinates>/i.exec(block)?.[1]
+    if (!coords) return null
+    return coords
+      .trim()
+      .split(/\s+/)
+      .map((t) => t.split(',').map(Number))
+      .filter((p) => p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+      .map(([lng, lat]) => [lng, lat] as LngLat)
+  }
+  const poly = read('Polygon')
+  if (poly && poly.length >= 4) return { points: openRing(poly), closed: true }
+  const line = read('LineString')
+  if (line && line.length >= 2) return { points: line, closed: false }
+  return null
+}
+
+export function parseShapeFile(text: string, fileName: string): Shape | null {
+  return /\.kml$/i.test(fileName) || text.trimStart().startsWith('<') ? parseKML(text) : parseGeoJSON(text)
+}
+
+/** A small SVG picture of the shape, for history cards. */
+export function shapeThumbnail(points: LngLat[], closed: boolean): string {
+  const W = 160
+  const H = 100
+  const PAD = 14
+  // Flatten with a simple equirectangular projection, scaled by latitude so shapes keep their proportions.
+  const lat0 = (points.reduce((s, p) => s + p[1], 0) / points.length) * (Math.PI / 180)
+  const xy = points.map(([lng, lat]) => [lng * Math.cos(lat0), -lat])
+  const xs = xy.map((p) => p[0]!)
+  const ys = xy.map((p) => p[1]!)
+  const minX = Math.min(...xs)
+  const minY = Math.min(...ys)
+  const spanX = Math.max(...xs) - minX || 1e-9
+  const spanY = Math.max(...ys) - minY || 1e-9
+  const k = Math.min((W - 2 * PAD) / spanX, (H - 2 * PAD) / spanY)
+  const offX = (W - spanX * k) / 2
+  const offY = (H - spanY * k) / 2
+  const d = xy
+    .map(([x, y]) => `${(offX + (x! - minX) * k).toFixed(1)},${(offY + (y! - minY) * k).toFixed(1)}`)
+    .join(' ')
+  const shape = closed
+    ? `<polygon points="${d}" fill="#F4B63F" fill-opacity=".85" stroke="#0A0A0B" stroke-width="3" stroke-linejoin="round"/>`
+    : `<polyline points="${d}" fill="none" stroke="#0A0A0B" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#22B8A4"/>${shape}</svg>`
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}

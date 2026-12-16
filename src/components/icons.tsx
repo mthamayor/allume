@@ -111,6 +111,23 @@ export const LocateIcon = (p: IconProps) => (
   </Base>
 )
 
+export const StarIcon = ({ filled, ...p }: IconProps & { filled?: boolean }) => (
+  <Base {...p} fill={filled ? 'currentColor' : 'none'}>
+    <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" />
+  </Base>
+)
+export const FileIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+    <path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3" />
+  </Base>
+)
+export const CloseIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Base>
+)
+
 export const categoryIcons: Record<CategoryId, (p: IconProps) => React.JSX.Element> = {
   video: VideoIcon,
   maps: MapIcon,

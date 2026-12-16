@@ -97,3 +97,39 @@ test('land measure draws a shape and reports its area', async ({ page }) => {
   await expect(page.locator('.measure-label')).toHaveCount(4)
   await page.screenshot({ path: 'test-results/land-map-style.png' })
 })
+
+test('satellite zoom stops where imagery runs out', async ({ page }) => {
+  await page.goto('/tools/land-measure')
+  // Rural Niger: Esri imagery only goes to zoom 17 here.
+  await page.getByLabel('Search a place or paste coordinates').fill('16.5, 8.0')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(4000)
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' })
+  for (let i = 0; i < 3 && (await zoomIn.isEnabled()); i++) {
+    await zoomIn.click()
+    await page.waitForTimeout(1200)
+  }
+  await expect(zoomIn).toBeDisabled()
+  await page.screenshot({ path: 'test-results/land-max-zoom.png' })
+  // The street map can still zoom further.
+  await page.getByRole('button', { name: 'map', exact: true }).click()
+  await page.waitForTimeout(1500)
+  await expect(zoomIn).toBeEnabled()
+})
+
+test('a GIF is saved to history and can be downloaded again', async ({ page }) => {
+  await page.goto('/tools/mp4-to-gif')
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles(await makeTestVideo(page))
+  await page.getByRole('button', { name: 'Make GIF' }).click()
+  await expect(page.getByRole('link', { name: 'Download GIF' })).toBeVisible({ timeout: 90_000 })
+  await page.goto('/')
+  await page
+    .getByRole('region', { name: 'Pick up where you left off' })
+    .getByRole('link', { name: /\.gif/ })
+    .click()
+  await expect(page.getByRole('heading', { name: 'From your history' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Download GIF' })).toHaveAttribute('download', /\.gif$/)
+})

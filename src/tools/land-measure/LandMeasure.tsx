@@ -12,7 +12,19 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // MapLibre finds its worker relative to its own file, which breaks once bundled. Vite builds the worker
 // (with its imports) as its own bundle and gives us the URL to hand to MapLibre.
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { AreaIcon, LocateIcon, RulerIcon, SearchIcon, TrashIcon, UndoIcon } from '../../components/icons'
+import { useSearchParams } from 'react-router'
+import {
+  AreaIcon,
+  FileIcon,
+  LocateIcon,
+  RulerIcon,
+  SearchIcon,
+  TrashIcon,
+  UndoIcon,
+} from '../../components/icons'
+import { clearHandOff, peekHandOff } from '../../lib/handoff'
+import { addHistory, getHistory, updateHistory } from '../../lib/history'
+import { useOnline } from '../../lib/pwa'
 import {
   AREA_UNITS,
   areaM2,
@@ -26,7 +38,11 @@ import {
   toKML,
   type AreaUnit,
   type LngLat,
+  parseShapeFile,
+  shapeThumbnail,
+  type Shape,
 } from './geo'
+import { IMAGERY_MAX_ZOOM, imageryMaxZoomAt, mapZoomLimit } from './imagery'
 
 setWorkerUrl(maplibreWorkerUrl)
 
@@ -54,6 +70,8 @@ const STYLES: Record<MapStyle, string | StyleSpecification> = {
 }
 
 const ACCENT = '#F4B63F'
+/** The street map has no gaps, so it can zoom in further than the satellite imagery. */
+const MAP_MAX_ZOOM = 20
 const SOURCE = 'measure'
 
 export default function LandMeasure() {
@@ -68,8 +86,11 @@ export default function LandMeasure() {
   const [unit, setUnit] = useState<AreaUnit>('ha')
   const [mapStyle, setMapStyle] = useState<MapStyle>('satellite')
   const [query, setQuery] = useState('')
-  const [searchError, setSearchError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
+  const online = useOnline()
+  /** The history entry this shape is saved as, so later edits update it instead of adding new ones. */
+  const savedId = useRef<string | null>(null)
 
   // Latest values for map event handlers, which are attached once.
   const live = useRef({ points, closed, mode })
@@ -84,6 +105,9 @@ export default function LandMeasure() {
   const previewArea = isArea && !closed && points.length >= 3 ? areaM2(points) : 0
   const totalLength = sides.reduce((s, d) => s + d, 0)
 
+  const appliedStyle = useRef<MapStyle>('satellite')
+  const limitZoomRef = useRef<() => void>(() => {})
+
   // ---- Create the map once ----
   useEffect(() => {
     if (!containerRef.current) return
@@ -92,6 +116,7 @@ export default function LandMeasure() {
       style: STYLES.satellite,
       center: [0, 20],
       zoom: 1.6,
+      maxZoom: mapZoomLimit(IMAGERY_MAX_ZOOM),
       doubleClickZoom: false,
       attributionControl: { compact: true },
     })
@@ -122,6 +147,23 @@ export default function LandMeasure() {
       ;(map.getSource(SOURCE) as GeoJSONSource).setData(shapeData(p, m === 'area' && c, m === 'area'))
     })
 
+    // Satellite: stop zooming in where Esri's imagery runs out, instead of showing "Map data not yet available".
+    let zoomCheck = 0
+    const limitZoom = async () => {
+      if (appliedStyle.current !== 'satellite') {
+        map.setMaxZoom(MAP_MAX_ZOOM)
+        return
+      }
+      const seq = ++zoomCheck
+      const { lng, lat } = map.getCenter()
+      const max = await imageryMaxZoomAt(lng, lat)
+      // Ignore answers that arrive after the map has moved on or switched style.
+      if (seq !== zoomCheck || appliedStyle.current !== 'satellite') return
+      map.setMaxZoom(mapZoomLimit(max))
+    }
+    limitZoomRef.current = () => void limitZoom()
+    map.on('moveend', () => void limitZoom())
+
     map.on('click', (e) => {
       const { points: p, closed: c, mode: m } = live.current
       if (m === 'area' && c) return
@@ -146,11 +188,11 @@ export default function LandMeasure() {
   }, [])
 
   // ---- Switch base map ----
-  const appliedStyle = useRef<MapStyle>('satellite')
   useEffect(() => {
     if (appliedStyle.current === mapStyle) return
     appliedStyle.current = mapStyle
     mapRef.current?.setStyle(STYLES[mapStyle], { diff: false })
+    limitZoomRef.current()
   }, [mapStyle])
 
   // ---- Draw the shape, corner handles and side lengths ----
@@ -222,18 +264,108 @@ export default function LandMeasure() {
   const clear = () => {
     setPoints([])
     setClosed(false)
+    savedId.current = null
   }
   const changeMode = (m: Mode) => {
     setMode(m)
     setClosed(false)
   }
 
+  // ---- Load a shape: from a file, or from "Pick up where you left off" ----
+  const applyShape = (shape: Shape, historyEntryId: string | null) => {
+    savedId.current = historyEntryId
+    setMode(shape.closed ? 'area' : 'distance')
+    setPoints(shape.points)
+    setClosed(shape.closed)
+    const map = mapRef.current
+    if (map && shape.points.length) {
+      const lngs = shape.points.map((p) => p[0])
+      const lats = shape.points.map((p) => p[1])
+      map.fitBounds(
+        [
+          [Math.min(...lngs), Math.min(...lats)],
+          [Math.max(...lngs), Math.max(...lats)],
+        ],
+        { padding: { top: 110, bottom: 130, left: 110, right: 60 }, maxZoom: 18, duration: 0 },
+      )
+    }
+  }
+  const applyShapeRef = useRef(applyShape)
+  useEffect(() => {
+    applyShapeRef.current = applyShape
+  })
+
+  async function openShapeFile(file: File) {
+    try {
+      const shape = parseShapeFile(await file.text(), file.name)
+      if (shape) applyShapeRef.current(shape, null)
+      else
+        setNotice(`Couldn’t find a shape in ${file.name}. Allume reads KML and GeoJSON polygons and lines.`)
+    } catch {
+      setNotice(`Couldn’t read ${file.name}.`)
+    }
+  }
+  const openShapeFileRef = useRef(openShapeFile)
+  useEffect(() => {
+    openShapeFileRef.current = openShapeFile
+  })
+
+  // A KML/GeoJSON file dropped on the home page.
+  useEffect(() => {
+    const incoming = peekHandOff('land-measure')
+    clearHandOff('land-measure')
+    if (incoming) void openShapeFileRef.current(incoming)
+  }, [])
+
+  const [searchParams] = useSearchParams()
+  const historyId = searchParams.get('history')
+  useEffect(() => {
+    if (!historyId) return
+    let alive = true
+    getHistory(historyId)
+      .then((entry) => {
+        const data = entry?.data as Shape | undefined
+        if (alive && data?.points?.length) applyShapeRef.current(data, entry!.id)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [historyId])
+
+  // ---- Save finished measurements to history (quietly, a moment after the last change) ----
+  const complete = shapeClosed || (!isArea && points.length >= 2)
+  useEffect(() => {
+    if (!complete) return
+    const timer = setTimeout(() => {
+      const m2 = shapeClosed ? areaM2(points) : 0
+      const length = sides.reduce((sum, d) => sum + d, 0)
+      const entry = {
+        toolId: 'land-measure',
+        title: shapeClosed
+          ? `${formatArea(m2, unit)} ${AREA_UNITS[unit].short} plot`
+          : `${formatLength(length)} line`,
+        detail: shapeClosed
+          ? `${points.length} corners · ${formatLength(length)} around`
+          : `${points.length} points`,
+        thumb: shapeThumbnail(points, shapeClosed),
+        data: { points, closed: shapeClosed } satisfies Shape,
+      }
+      const id = savedId.current
+      const save = id
+        ? updateHistory(id, entry).then((ok) => (ok ? id : addHistory(entry)))
+        : addHistory(entry)
+      save.then((newId) => (savedId.current = newId)).catch(() => {})
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [complete, points, shapeClosed, sides, unit])
+
   async function search(e: FormEvent) {
     e.preventDefault()
     const map = mapRef.current
     const q = query.trim()
     if (!map || !q) return
-    setSearchError(null)
+    setNotice(null)
     const coords = parseCoordinates(q)
     if (coords) {
       map.flyTo({ center: coords, zoom: 17 })
@@ -249,7 +381,7 @@ export default function LandMeasure() {
         boundingbox: [string, string, string, string]
       }[]
       if (!hit) {
-        setSearchError('Couldn’t find that place. Try a fuller address, or paste coordinates.')
+        setNotice('Couldn’t find that place. Try a fuller address, or paste coordinates.')
         return
       }
       const [s, n, w, ea] = hit.boundingbox.map(Number) as [number, number, number, number]
@@ -261,7 +393,7 @@ export default function LandMeasure() {
         { maxZoom: 18, padding: 40 },
       )
     } catch {
-      setSearchError('Search isn’t available right now. You can paste coordinates instead.')
+      setNotice('Search isn’t available right now. You can paste coordinates instead.')
     } finally {
       setSearching(false)
     }
@@ -270,7 +402,7 @@ export default function LandMeasure() {
   function locate() {
     navigator.geolocation?.getCurrentPosition(
       (pos) => mapRef.current?.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 17 }),
-      () => setSearchError('Couldn’t get your location. Check the browser’s location permission.'),
+      () => setNotice('Couldn’t get your location. Check the browser’s location permission.'),
       { enableHighAccuracy: true, timeout: 10_000 },
     )
   }
@@ -331,9 +463,9 @@ export default function LandMeasure() {
                 {searching ? '…' : 'Go'}
               </button>
             </div>
-            {searchError && (
+            {notice && (
               <p role="alert" className="rounded-2xl bg-ink px-4 py-2 text-sm text-image">
-                {searchError}
+                {notice}
               </p>
             )}
           </form>
@@ -379,6 +511,15 @@ export default function LandMeasure() {
             <LocateIcon />
           </ToolButton>
         </div>
+
+        {!online && (
+          <p
+            role="status"
+            className="absolute top-24 left-1/2 max-w-[calc(100%-32px)] -translate-x-1/2 rounded-2xl bg-image px-4 py-2.5 text-center text-sm font-semibold text-ink"
+          >
+            You’re offline. New map areas won’t load, but drawing and measuring still work.
+          </p>
+        )}
 
         <p
           aria-live="polite"
@@ -475,6 +616,20 @@ export default function LandMeasure() {
             GeoJSON
           </button>
         </div>
+        <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full text-sm font-semibold text-soft hover:text-paper">
+          <FileIcon size={18} />
+          Open a KML or GeoJSON file
+          <input
+            type="file"
+            accept=".kml,.geojson,.json,application/geo+json,application/vnd.google-earth.kml+xml"
+            className="sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (f) void openShapeFile(f)
+            }}
+          />
+        </label>
         <p className="text-[13px] text-muted">
           Measurements are calculated on the Earth’s surface and are accurate to within the precision of your
           clicks. For legal boundaries, use a licensed surveyor.

@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import basicSsl from '@vitejs/plugin-basic-ssl'
+import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig(({ mode }) => ({
   plugins: [
@@ -10,6 +11,54 @@ export default defineConfig(({ mode }) => ({
     // `npm run dev:phone`: HTTPS with a self-signed certificate, reachable from other devices on the network.
     // Phones only allow location (and some other features) on HTTPS pages.
     ...(mode === 'phone' ? [basicSsl()] : []),
+    // Installable app + offline support. Only active in production builds (`npm run build && npm run preview`).
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      manifest: {
+        name: 'Allume',
+        short_name: 'Allume',
+        description:
+          'Every tool, one tab. Convert, measure, merge and resize: files never leave your device.',
+        theme_color: '#0A0A0B',
+        background_color: '#0A0A0B',
+        display: 'standalone',
+        start_url: '/',
+        icons: [
+          { src: '/pwa-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        // The app itself (pages, code, fonts, icons) is saved for offline use on first visit.
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        navigateFallback: '/index.html',
+        runtimeCaching: [
+          {
+            // The video converter engine (~31 MB): saved after first use, so GIFs work offline afterwards.
+            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/@ffmpeg\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ffmpeg-core',
+              expiration: { maxEntries: 6 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            // Street map style, fonts and tiles from OpenFreeMap: recently viewed areas stay available offline.
+            // (Esri satellite tiles are deliberately not stored: their terms don't allow it.)
+            urlPattern: /^https:\/\/tiles\.openfreemap\.org\//,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'map-tiles',
+              expiration: { maxEntries: 800, maxAgeSeconds: 14 * 24 * 3600 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
+      },
+    }),
   ],
   optimizeDeps: { exclude: ['@ffmpeg/ffmpeg'] },
   worker: { format: 'es' },

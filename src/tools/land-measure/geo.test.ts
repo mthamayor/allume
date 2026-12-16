@@ -8,6 +8,10 @@ import {
   toGeoJSON,
   toKML,
   type LngLat,
+  parseGeoJSON,
+  parseKML,
+  parseShapeFile,
+  shapeThumbnail,
 } from './geo'
 
 // A 1° × 1° cell at the equator. Expected area on Turf's sphere (mean Earth radius 6,371,008.8 m):
@@ -86,5 +90,42 @@ describe('exports', () => {
     const kml = toKML(cell, true, 'Plot <A> & B')
     expect(kml).toContain('<Polygon>')
     expect(kml).toContain('Plot &#60;A&#62; &#38; B')
+  })
+})
+
+describe('importing shapes', () => {
+  it('reads back our own GeoJSON export', () => {
+    expect(parseShapeFile(JSON.stringify(toGeoJSON(cell, true)), 'plot.geojson')).toEqual({
+      points: cell,
+      closed: true,
+    })
+    expect(parseShapeFile(JSON.stringify(toGeoJSON(cell, false)), 'line.geojson')).toEqual({
+      points: cell,
+      closed: false,
+    })
+  })
+  it('reads back our own KML export', () => {
+    expect(parseShapeFile(toKML(cell, true), 'plot.kml')).toEqual({ points: cell, closed: true })
+    expect(parseShapeFile(toKML(cell, false), 'line.kml')).toEqual({ points: cell, closed: false })
+  })
+  it('reads KML from other apps (spaces and newlines between coordinates)', () => {
+    const kml = `<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>
+      3.47,6.44,0
+      3.48,6.44,0 3.48,6.45,0
+      3.47,6.44,0
+    </coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></kml>`
+    expect(parseKML(kml)?.points).toEqual([
+      [3.47, 6.44],
+      [3.48, 6.44],
+      [3.48, 6.45],
+    ])
+  })
+  it('reads a bare geometry and rejects junk', () => {
+    expect(parseGeoJSON('{"type":"LineString","coordinates":[[0,0],[1,1]]}')?.closed).toBe(false)
+    expect(parseGeoJSON('not json')).toBeNull()
+    expect(parseKML('<kml></kml>')).toBeNull()
+  })
+  it('draws a thumbnail', () => {
+    expect(shapeThumbnail(cell, true)).toMatch(/^data:image\/svg\+xml,/)
   })
 })

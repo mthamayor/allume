@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import { PauseIcon, PlayIcon, UploadIcon } from '../../components/icons'
+import { SendTo } from '../../components/SendTo'
+import { clearHandOff, peekHandOff } from '../../lib/handoff'
+import { addHistory, getHistory } from '../../lib/history'
 import { getFFmpeg, terminateFFmpeg } from './ffmpeg'
 import {
   buildGifArgs,
@@ -29,12 +33,15 @@ type Job =
   | { status: 'idle' }
   | { status: 'loading'; progress: number }
   | { status: 'converting'; progress: number }
-  | { status: 'done'; url: string; bytes: number; name: string }
+  | { status: 'done'; url: string; bytes: number; name: string; blob: Blob }
   | { status: 'error'; message: string }
 
 export default function Mp4ToGif() {
-  const [file, setFile] = useState<File | null>(null)
-  const [videoUrl, setVideoUrl] = useState<string | null>(null)
+  const [file, setFile] = useState<File | null>(() => peekHandOff('mp4-to-gif'))
+  const [videoUrl, setVideoUrl] = useState<string | null>(() => {
+    const incoming = peekHandOff('mp4-to-gif')
+    return incoming ? URL.createObjectURL(incoming) : null
+  })
   const [meta, setMeta] = useState<Meta | null>(null)
   const [start, setStart] = useState(0)
   const [end, setEnd] = useState(0)
@@ -66,6 +73,33 @@ export default function Mp4ToGif() {
     setJob({ status: 'idle' })
     setVideoUrl(URL.createObjectURL(f))
   }, [])
+
+  // A video handed over from the home page (dropped file) or another tool: start with it loaded.
+  useEffect(() => clearHandOff('mp4-to-gif'), [])
+
+  // Reopening a GIF from "Pick up where you left off".
+  const [searchParams, setSearchParams] = useSearchParams()
+  const historyId = searchParams.get('history')
+  const [restored, setRestored] = useState<Restored | 'missing' | null>(null)
+  useEffect(() => {
+    if (!historyId) return
+    let url: string | null = null
+    let alive = true
+    getHistory(historyId)
+      .then((entry) => {
+        if (!alive) return
+        if (!entry?.file) return setRestored('missing')
+        url = URL.createObjectURL(entry.file)
+        setRestored({ url, blob: entry.file, name: entry.fileName ?? entry.title, bytes: entry.file.size })
+      })
+      .catch(() => alive && setRestored('missing'))
+    return () => {
+      alive = false
+      if (url) URL.revokeObjectURL(url)
+      setRestored(null)
+    }
+  }, [historyId])
+  const startOver = () => setSearchParams({}, { replace: true })
 
   const onLoadedMetadata = () => {
     const v = videoRef.current
@@ -130,12 +164,17 @@ export default function Mp4ToGif() {
         const data = await ffmpeg.readFile(OUTPUT_NAME)
         if (typeof data === 'string') throw new Error('Unexpected output')
         const blob = new Blob([new Uint8Array(data)], { type: 'image/gif' })
-        setJob({
-          status: 'done',
-          url: URL.createObjectURL(blob),
-          bytes: blob.size,
-          name: gifNameFor(file.name),
-        })
+        const name = gifNameFor(file.name)
+        setJob({ status: 'done', url: URL.createObjectURL(blob), bytes: blob.size, name, blob })
+        // Save it to "Pick up where you left off". Failing to save (e.g. private mode) isn't an error for the user.
+        addHistory({
+          toolId: 'mp4-to-gif',
+          title: name,
+          detail: `${formatBytes(blob.size)} · ${frameCount(opts)} frames`,
+          thumb: thumbs[0],
+          file: blob,
+          fileName: name,
+        }).catch(() => {})
       } finally {
         ffmpeg.off('log', onLog)
         await Promise.allSettled([ffmpeg.deleteFile(inputName), ffmpeg.deleteFile(OUTPUT_NAME)])
@@ -156,6 +195,9 @@ export default function Mp4ToGif() {
     setJob({ status: 'idle' })
   }
 
+  if (!videoUrl && historyId && restored) {
+    return <RestoredGif restored={restored} onStartOver={startOver} />
+  }
   if (!videoUrl) {
     return <DropZone onFile={pickFile} error={job.status === 'error' ? job.message : null} />
   }
@@ -341,6 +383,7 @@ export default function Mp4ToGif() {
             >
               Change settings
             </button>
+            <SendTo file={new File([job.blob], job.name, { type: 'image/gif' })} fromToolId="mp4-to-gif" />
           </>
         ) : (
           <>
@@ -410,6 +453,68 @@ export default function Mp4ToGif() {
           </label>
           <span>Runs on your device. Your video is never uploaded.</span>
         </div>
+      </aside>
+    </div>
+  )
+}
+
+interface Restored {
+  url: string
+  blob: Blob
+  name: string
+  bytes: number
+}
+
+/** A GIF reopened from history: show it, offer the download, or start a new one. */
+function RestoredGif({ restored, onStartOver }: { restored: Restored | 'missing'; onStartOver: () => void }) {
+  if (restored === 'missing') {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-5 p-10 text-center">
+        <p className="display text-[clamp(36px,5vw,56px)] leading-[0.95]">That GIF isn’t saved anymore.</p>
+        <p className="max-w-md text-muted">
+          Older GIFs are cleared to save space on your device. You can make it again from the video.
+        </p>
+        <button
+          type="button"
+          onClick={onStartOver}
+          className="min-h-12 rounded-full bg-video px-6 font-semibold text-white"
+        >
+          Make a new GIF
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-1 flex-wrap">
+      <div className="flex min-w-0 flex-[999_1_560px] p-6 md:p-8">
+        <div className="grid flex-1 place-items-center rounded-3xl border border-line bg-surface p-6">
+          <img src={restored.url} alt={restored.name} className="max-h-[70vh] max-w-full rounded-2xl" />
+        </div>
+      </div>
+      <aside className="flex flex-[1_1_320px] flex-col gap-6 border-line p-7 md:max-w-[380px] md:border-l">
+        <h2 className="display text-[28px] font-extrabold tracking-[-0.03em]">From your history</h2>
+        <div className="rounded-[18px] border border-line bg-surface p-[18px]">
+          <p className="truncate text-[13px] text-muted">{restored.name}</p>
+          <p className="display mt-1 text-[40px] tracking-[-0.04em]">{formatBytes(restored.bytes)}</p>
+        </div>
+        <a
+          href={restored.url}
+          download={restored.name}
+          className="grid min-h-14 place-items-center rounded-full bg-video font-semibold text-white"
+        >
+          Download GIF
+        </a>
+        <button
+          type="button"
+          onClick={onStartOver}
+          className="min-h-12 rounded-full border border-edge-strong font-semibold"
+        >
+          Make a new GIF
+        </button>
+        <SendTo
+          file={new File([restored.blob], restored.name, { type: 'image/gif' })}
+          fromToolId="mp4-to-gif"
+        />
       </aside>
     </div>
   )
