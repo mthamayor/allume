@@ -200,6 +200,15 @@ function CategoryTile({ category, index, big }: { category: Category; index: num
         {!first && (
           <span className="text-[15px]">{catTools.map((t) => t.name).join(' · ')} · coming soon</span>
         )}
+        {first && !big && catTools.some((t) => !isReady(t)) && (
+          <span className="self-center text-[13px] font-medium opacity-75">
+            {catTools
+              .filter((t) => !isReady(t))
+              .map((t) => t.name)
+              .join(' · ')}{' '}
+            soon
+          </span>
+        )}
       </span>
       {big && <TileArt category={category.id} />}
     </div>

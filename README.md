@@ -43,6 +43,19 @@ The registry drives everything: the home grid, ⌘K search, the category rail an
    Tools without `load` show as "soon".
 3. Put pure logic in its own file with a `.test.ts` next to it.
 
+## Tools
+
+| Tool           | Folder                   | Notes                                                     |
+| -------------- | ------------------------ | --------------------------------------------------------- |
+| MP4 → GIF      | `src/tools/mp4-to-gif`   | ffmpeg.wasm, loaded from jsDelivr on first use            |
+| Land measure   | `src/tools/land-measure` | MapLibre + Turf; crosshair mode, GPS walking, KML/GeoJSON |
+| Resize image   | `src/tools/image-resize` | Canvas, halving step by step when shrinking a lot         |
+| JSON formatter | `src/tools/json-format`  | Never saved to history (JSON often holds secrets)         |
+| QR code        | `src/tools/qr-code`      | `qrcode-generator`, with UTF-8 text encoding; Wi-Fi codes |
+| Unit converter | `src/tools/unit-convert` | Shows every unit of a kind at once                        |
+
+Shared pieces for tool pages (pills, labels, drop zone, side panel) are in `src/components/ui.tsx`.
+
 ## Shared features
 
 - **History** (`src/lib/history.ts`): finished GIFs and measured shapes are saved in the browser's IndexedDB and

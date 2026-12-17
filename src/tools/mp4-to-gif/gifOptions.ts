@@ -68,11 +68,7 @@ export function estimateGifBytes(
   return frameCount(o) * o.width * height * QUALITY[o.quality].bytesPerPixel
 }
 
-export function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
+export { formatBytes } from '../../lib/format'
 
 export function formatTime(seconds: number) {
   const m = Math.floor(seconds / 60)
