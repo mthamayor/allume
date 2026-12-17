@@ -29,11 +29,30 @@ export default defineConfig(({ mode }) => ({
           { src: '/pwa-512.png', sizes: '512x512', type: 'image/png' },
           { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Once installed (Android), Allume appears in the system Share menu. public/share-target.js
+        // receives the shared file or link in the service worker.
+        share_target: {
+          action: '/share-target',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            title: 'title',
+            text: 'text',
+            url: 'url',
+            files: [
+              {
+                name: 'media',
+                accept: ['video/*', 'image/gif', '.kml', '.geojson', '.json', 'application/geo+json'],
+              },
+            ],
+          },
+        },
       },
       workbox: {
         // The app itself (pages, code, fonts, icons) is saved for offline use on first visit.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
+        importScripts: ['/share-target.js'],
         runtimeCaching: [
           {
             // The video converter engine (~31 MB): saved after first use, so GIFs work offline afterwards.

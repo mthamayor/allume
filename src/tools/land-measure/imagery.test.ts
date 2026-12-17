@@ -28,11 +28,13 @@ describe('imageryMaxZoomAt', () => {
     const { impl } = fakeService(17)
     expect(await imageryMaxZoomAt(8.0, 16.5, impl)).toBe(17)
   })
-  it('needs one request where imagery is full depth, and caches it', async () => {
+  it('asks about each zoom once per spot, and caches the answers', async () => {
     const { impl, calls } = fakeService(19)
     expect(await imageryMaxZoomAt(10.1, 50.1, impl)).toBe(IMAGERY_MAX_ZOOM)
+    const first = calls.length
+    expect(first).toBe(IMAGERY_MAX_ZOOM - 13)
     expect(await imageryMaxZoomAt(10.1, 50.1, impl)).toBe(IMAGERY_MAX_ZOOM)
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(first)
   })
   it('allows full depth if the service is unreachable', async () => {
     const failing = (async () => {

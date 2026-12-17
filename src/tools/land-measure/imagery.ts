@@ -46,19 +46,20 @@ async function hasImagery(lng: number, lat: number, z: number, fetchImpl: typeof
 }
 
 /**
- * Deepest zoom with real imagery at a point. Checks from the top down and stops at the first zoom that has
- * imagery, so cities cost one request. If the service can't be reached, assumes full depth.
+ * Deepest zoom with real imagery at a point. All zooms are checked at once (tiny JSON answers), so the
+ * result comes back in one round trip, and is cached per tile. If the service can't be reached, assumes
+ * full depth.
  */
 export async function imageryMaxZoomAt(
   lng: number,
   lat: number,
   fetchImpl: typeof fetch = fetch,
 ): Promise<number> {
+  const zooms: number[] = []
+  for (let z = IMAGERY_MAX_ZOOM; z > IMAGERY_MIN_CHECK; z--) zooms.push(z)
   try {
-    for (let z = IMAGERY_MAX_ZOOM; z > IMAGERY_MIN_CHECK; z--) {
-      if (await hasImagery(lng, lat, z, fetchImpl)) return z
-    }
-    return IMAGERY_MIN_CHECK
+    const found = await Promise.all(zooms.map((z) => hasImagery(lng, lat, z, fetchImpl)))
+    return zooms.find((_, i) => found[i]) ?? IMAGERY_MIN_CHECK
   } catch {
     return IMAGERY_MAX_ZOOM
   }

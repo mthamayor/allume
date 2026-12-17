@@ -21,7 +21,9 @@ import {
   SearchIcon,
   TrashIcon,
   UndoIcon,
+  WalkIcon,
 } from '../../components/icons'
+import { circleRing, useGeolocation, useWakeLock } from '../../lib/geolocation'
 import { clearHandOff, peekHandOff } from '../../lib/handoff'
 import { addHistory, getHistory, updateHistory } from '../../lib/history'
 import { useOnline } from '../../lib/pwa'
@@ -43,6 +45,7 @@ import {
   type Shape,
 } from './geo'
 import { IMAGERY_MAX_ZOOM, imageryMaxZoomAt, mapZoomLimit } from './imagery'
+import { WalkPanel } from './WalkPanel'
 
 setWorkerUrl(maplibreWorkerUrl)
 
@@ -73,6 +76,9 @@ const ACCENT = '#F4B63F'
 /** The street map has no gaps, so it can zoom in further than the satellite imagery. */
 const MAP_MAX_ZOOM = 20
 const SOURCE = 'measure'
+const ME_SOURCE = 'me'
+/** Zoom used when jumping to the user's location (capped by the imagery limit where needed). */
+const LOCATE_ZOOM = 18
 
 export default function LandMeasure() {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -89,6 +95,21 @@ export default function LandMeasure() {
   const [notice, setNotice] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const online = useOnline()
+  const geo = useGeolocation()
+  /** Walking the boundary with GPS. */
+  const [walking, setWalking] = useState(false)
+  useWakeLock(walking)
+  /** Keep the map centred on the user (while walking, or after tapping "my location") until they pan. */
+  const follow = useRef(false)
+  /** Fly to the user's location when the next GPS fix arrives. */
+  const flyOnNextFix = useRef(false)
+  /** Set once a shape was opened (history or file), so auto-locate doesn't move the map away from it. */
+  const shapeLoaded = useRef(false)
+  const autoLocated = useRef(false)
+  const meMarker = useRef<Marker | null>(null)
+  const liveFix = useRef(geo.fix)
+  /** Space kept clear at the map's edges when centring (the walk panel covers the bottom). */
+  const cameraPadding = useRef({ top: 0, left: 0, right: 0, bottom: 0 })
   /** The history entry this shape is saved as, so later edits update it instead of adding new ones. */
   const savedId = useRef<string | null>(null)
 
@@ -107,6 +128,29 @@ export default function LandMeasure() {
 
   const appliedStyle = useRef<MapStyle>('satellite')
   const limitZoomRef = useRef<() => void>(() => {})
+  /** Bumped on every zoom-limit check, so stale answers are ignored. */
+  const zoomCheck = useRef(0)
+
+  /**
+   * Moves the map somewhere new. The satellite zoom limit belongs to the spot the map is leaving, so lift it
+   * and set off at once, while looking up how deep the imagery goes at the destination. If that's shallower
+   * than `zoom`, re-aim mid-flight (or clamp, if already there). The usual check on arrival agrees, so
+   * nothing jumps.
+   */
+  function moveTo(lng: number, lat: number, zoom: number, go: (map: MapLibreMap, zoom: number) => void) {
+    const map = mapRef.current
+    if (!map) return
+    const seq = ++zoomCheck.current // Ignore checks still running for the old spot.
+    map.setMaxZoom(MAP_MAX_ZOOM)
+    go(map, zoom)
+    if (appliedStyle.current !== 'satellite') return
+    void imageryMaxZoomAt(lng, lat).then((max) => {
+      if (seq !== zoomCheck.current || appliedStyle.current !== 'satellite') return
+      const limit = mapZoomLimit(max)
+      if (!map.isMoving()) map.setMaxZoom(limit)
+      else if (limit < zoom) go(map, limit)
+    })
+  }
 
   // ---- Create the map once ----
   useEffect(() => {
@@ -126,6 +170,22 @@ export default function LandMeasure() {
 
     // Our layers have to be added again whenever the base style changes.
     map.on('style.load', () => {
+      if (!map.getSource(ME_SOURCE)) {
+        // The circle around the user's position: how accurate the GPS currently is.
+        map.addSource(ME_SOURCE, { type: 'geojson', data: meData(liveFix.current) })
+        map.addLayer({
+          id: 'me-accuracy',
+          type: 'fill',
+          source: ME_SOURCE,
+          paint: { 'fill-color': '#2F6BFF', 'fill-opacity': 0.15 },
+        })
+        map.addLayer({
+          id: 'me-accuracy-line',
+          type: 'line',
+          source: ME_SOURCE,
+          paint: { 'line-color': '#2F6BFF', 'line-width': 1.5, 'line-opacity': 0.6 },
+        })
+      }
       if (!map.getSource(SOURCE)) {
         map.addSource(SOURCE, { type: 'geojson', data: emptyFC })
         map.addLayer({
@@ -148,21 +208,25 @@ export default function LandMeasure() {
     })
 
     // Satellite: stop zooming in where Esri's imagery runs out, instead of showing "Map data not yet available".
-    let zoomCheck = 0
     const limitZoom = async () => {
       if (appliedStyle.current !== 'satellite') {
         map.setMaxZoom(MAP_MAX_ZOOM)
         return
       }
-      const seq = ++zoomCheck
+      const seq = ++zoomCheck.current
       const { lng, lat } = map.getCenter()
       const max = await imageryMaxZoomAt(lng, lat)
-      // Ignore answers that arrive after the map has moved on or switched style.
-      if (seq !== zoomCheck || appliedStyle.current !== 'satellite') return
+      // Ignore answers that arrive after the map has moved on or switched style. Changing the limit
+      // mid-flight could also cut a fly-to short; the check when it lands sets it.
+      if (seq !== zoomCheck.current || appliedStyle.current !== 'satellite' || map.isMoving()) return
       map.setMaxZoom(mapZoomLimit(max))
     }
     limitZoomRef.current = () => void limitZoom()
     map.on('moveend', () => void limitZoom())
+
+    map.on('dragstart', () => {
+      follow.current = false
+    })
 
     map.on('click', (e) => {
       const { points: p, closed: c, mode: m } = live.current
@@ -274,6 +338,8 @@ export default function LandMeasure() {
   // ---- Load a shape: from a file, or from "Pick up where you left off" ----
   const applyShape = (shape: Shape, historyEntryId: string | null) => {
     savedId.current = historyEntryId
+    shapeLoaded.current = true
+    follow.current = false
     setMode(shape.closed ? 'area' : 'distance')
     setPoints(shape.points)
     setClosed(shape.closed)
@@ -281,12 +347,19 @@ export default function LandMeasure() {
     if (map && shape.points.length) {
       const lngs = shape.points.map((p) => p[0])
       const lats = shape.points.map((p) => p[1])
-      map.fitBounds(
-        [
-          [Math.min(...lngs), Math.min(...lats)],
-          [Math.max(...lngs), Math.max(...lats)],
-        ],
-        { padding: { top: 110, bottom: 130, left: 110, right: 60 }, maxZoom: 18, duration: 0 },
+      const [w, s, e, n] = [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)]
+      moveTo((w + e) / 2, (s + n) / 2, 18, (m, max) =>
+        m.fitBounds(
+          [
+            [w, s],
+            [e, n],
+          ],
+          {
+            padding: { top: 110, bottom: 130, left: 110, right: 60 },
+            maxZoom: Math.min(18, max),
+            duration: 0,
+          },
+        ),
       )
     }
   }
@@ -368,7 +441,7 @@ export default function LandMeasure() {
     setNotice(null)
     const coords = parseCoordinates(q)
     if (coords) {
-      map.flyTo({ center: coords, zoom: 17 })
+      moveTo(coords[0], coords[1], 17, (m, z) => m.flyTo({ center: coords, zoom: z }))
       return
     }
     setSearching(true)
@@ -385,12 +458,14 @@ export default function LandMeasure() {
         return
       }
       const [s, n, w, ea] = hit.boundingbox.map(Number) as [number, number, number, number]
-      map.fitBounds(
-        [
-          [w, s],
-          [ea, n],
-        ],
-        { maxZoom: 18, padding: 40 },
+      moveTo((w + ea) / 2, (s + n) / 2, 18, (m, max) =>
+        m.fitBounds(
+          [
+            [w, s],
+            [ea, n],
+          ],
+          { maxZoom: max, padding: 40 },
+        ),
       )
     } catch {
       setNotice('Search isn’t available right now. You can paste coordinates instead.')
@@ -399,12 +474,83 @@ export default function LandMeasure() {
     }
   }
 
+  // ---- The user's location: blue dot, accuracy circle, auto-zoom and following ----
+  useEffect(() => {
+    liveFix.current = geo.fix
+    const map = mapRef.current
+    if (!map) return
+    ;(map.getSource(ME_SOURCE) as GeoJSONSource | undefined)?.setData(meData(geo.fix))
+    if (!geo.fix) return
+    const at: LngLat = [geo.fix.lng, geo.fix.lat]
+    if (!meMarker.current) {
+      const el = document.createElement('span')
+      el.className = 'me-dot'
+      el.setAttribute('aria-label', 'Your location')
+      el.setAttribute('role', 'img')
+      meMarker.current = new Marker({ element: el }).setLngLat(at).addTo(map)
+    } else {
+      meMarker.current.setLngLat(at)
+    }
+    // First fix with permission already granted: go there, unless a saved shape or file was opened.
+    const autoLocate = !autoLocated.current && !shapeLoaded.current && live.current.points.length === 0
+    if (flyOnNextFix.current || autoLocate) {
+      autoLocated.current = true
+      flyOnNextFix.current = false
+      follow.current = true
+      moveTo(at[0], at[1], LOCATE_ZOOM, (m, z) =>
+        m.flyTo({ center: at, zoom: z, padding: cameraPadding.current }),
+      )
+    } else if (follow.current && !map.isMoving()) {
+      // Skipped while a fly-to is running: starting another animation would cancel its zoom.
+      map.easeTo({ center: at, duration: 600, padding: cameraPadding.current })
+    }
+  }, [geo.fix])
+
+  useEffect(
+    () => () => {
+      meMarker.current?.remove()
+      meMarker.current = null
+    },
+    [],
+  )
+
+  // While walking, keep the user's position above the walk panel instead of hidden behind it.
+  // Changing it directly would cut a flight short, so moving camera calls carry it along, and it's only
+  // applied directly when the map is idle.
+  const walkPanelRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const bottom = walking ? (walkPanelRef.current?.offsetHeight ?? 0) + 36 : 0
+    cameraPadding.current = { top: 0, left: 0, right: 0, bottom }
+    const map = mapRef.current
+    if (map && !map.isMoving()) map.easeTo({ padding: cameraPadding.current, duration: 400 })
+  }, [walking])
+
   function locate() {
-    navigator.geolocation?.getCurrentPosition(
-      (pos) => mapRef.current?.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 17 }),
-      () => setNotice('Couldn’t get your location. Check the browser’s location permission.'),
-      { enableHighAccuracy: true, timeout: 10_000 },
-    )
+    if (geo.status === 'denied') {
+      setNotice('Location is blocked for this site. Allow it in your browser settings, then try again.')
+      return
+    }
+    if (geo.fix) {
+      const { lng, lat } = geo.fix
+      follow.current = true
+      moveTo(lng, lat, LOCATE_ZOOM, (m, z) =>
+        m.flyTo({ center: [lng, lat], zoom: z, padding: cameraPadding.current }),
+      )
+      return
+    }
+    flyOnNextFix.current = true
+    geo.start()
+  }
+
+  function startWalking() {
+    if (geo.status === 'denied') {
+      setNotice('Walking a boundary needs your location. Allow it for this site in your browser settings.')
+      return
+    }
+    setWalking(true)
+    // The panel isn't on screen yet: estimate its height so the first flight already lands above it.
+    cameraPadding.current = { top: 0, left: 0, right: 0, bottom: 260 }
+    locate()
   }
 
   function download(content: string, name: string, type: string) {
@@ -431,7 +577,7 @@ export default function LandMeasure() {
 
   return (
     <div className="flex flex-1 flex-col lg:flex-row">
-      <div className="relative min-h-[60vh] flex-1 lg:min-h-0">
+      <div className={`relative flex-1 lg:min-h-0 ${walking ? 'min-h-[78svh]' : 'min-h-[60vh]'}`}>
         {/* MapLibre's CSS sets position: relative on the map element, so size it from a wrapper. */}
         <div className="absolute inset-0">
           <div ref={containerRef} className="h-full w-full" />
@@ -492,7 +638,7 @@ export default function LandMeasure() {
         <div
           role="toolbar"
           aria-label="Drawing tools"
-          className="absolute top-1/2 left-4 flex -translate-y-1/2 flex-col gap-1 rounded-[22px] bg-ink p-2"
+          className={`absolute top-1/2 left-4 flex -translate-y-1/2 flex-col gap-1 rounded-[22px] bg-ink p-2 ${walking ? 'max-lg:hidden' : ''}`}
         >
           <ToolButton label="Measure area" active={isArea} onClick={() => changeMode('area')}>
             <AreaIcon />
@@ -510,6 +656,13 @@ export default function LandMeasure() {
           <ToolButton label="Go to my location" onClick={locate}>
             <LocateIcon />
           </ToolButton>
+          <ToolButton
+            label="Walk the boundary with GPS"
+            active={walking}
+            onClick={() => (walking ? setWalking(false) : startWalking())}
+          >
+            <WalkIcon />
+          </ToolButton>
         </div>
 
         {!online && (
@@ -521,12 +674,27 @@ export default function LandMeasure() {
           </p>
         )}
 
-        <p
-          aria-live="polite"
-          className="absolute bottom-10 left-1/2 max-w-[calc(100%-32px)] -translate-x-1/2 rounded-full bg-ink px-5 py-3 text-center text-sm text-soft"
-        >
-          {hint}
-        </p>
+        {walking ? (
+          <WalkPanel
+            ref={walkPanelRef}
+            fix={geo.fix}
+            error={geo.error}
+            isArea={isArea}
+            pointCount={points.length}
+            closed={shapeClosed}
+            onMark={(p) => setPoints((prev) => [...prev, [p.lng, p.lat]])}
+            onUndo={undo}
+            onFinish={() => setClosed(true)}
+            onExit={() => setWalking(false)}
+          />
+        ) : (
+          <p
+            aria-live="polite"
+            className="absolute bottom-10 left-1/2 max-w-[calc(100%-32px)] -translate-x-1/2 rounded-full bg-ink px-5 py-3 text-center text-sm text-soft"
+          >
+            {hint}
+          </p>
+        )}
       </div>
 
       <aside className="flex w-full flex-col gap-5 border-line p-7 lg:w-[380px] lg:border-l">
@@ -640,6 +808,20 @@ export default function LandMeasure() {
 }
 
 const emptyFC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+function meData(fix: { lng: number; lat: number; accuracy: number } | null): GeoJSON.FeatureCollection {
+  if (!fix) return emptyFC
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'Polygon', coordinates: [circleRing(fix.lng, fix.lat, Math.max(fix.accuracy, 1))] },
+      },
+    ],
+  }
+}
 
 function shapeData(points: LngLat[], closed: boolean, isArea: boolean): GeoJSON.FeatureCollection {
   if (points.length < 2) return emptyFC

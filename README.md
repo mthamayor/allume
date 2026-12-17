@@ -50,6 +50,15 @@ The registry drives everything: the home grid, ⌘K search, the category rail an
 - **Pinned tools** (`src/lib/favourites.ts`): the star in a tool's header; stored in localStorage.
 - **Hand-offs** (`src/lib/handoff.ts`): a tool declares the file types it `accepts` in the registry. Files dropped
   on the home page open in the right tool, and a tool's output can be sent to the next one ("Then send it to…").
+- **Bringing files in** (`src/components/FileDrop.tsx`, `src/lib/incoming.ts`): on the home page, drop, pick or
+  paste a file, or paste a link straight to a video file (it's downloaded by the browser if the site allows it,
+  then "Save to device" or open in a tool). Links to X, Instagram, TikTok and similar posts are web pages that
+  don't allow downloading, so they get an explanation instead.
+- **Share menu** (Android, once installed): `share_target` in the manifest plus `public/share-target.js` in the
+  service worker receive a shared file or link and hand it to the home page (`/?shared=1`).
+- **Location** (`src/lib/geolocation.ts`): Land measure flies to the user on open only if location permission was
+  already granted (no prompt on page load). "Walk the boundary" marks corners from GPS, averaging ~4 seconds of
+  readings per corner, and keeps the screen awake while walking.
 - **Offline / install** (`vite-plugin-pwa`): the app is saved for offline use on first visit; the video engine is
   saved after its first use. Only in production builds: try it with `npm run build && npm run preview`.
 

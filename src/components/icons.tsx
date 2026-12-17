@@ -104,6 +104,12 @@ export const UploadIcon = (p: IconProps) => (
     <path d="M4 20h16" />
   </Base>
 )
+export const DownloadIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 4v12M6 10l6 6 6-6" />
+    <path d="M4 20h16" />
+  </Base>
+)
 export const LocateIcon = (p: IconProps) => (
   <Base {...p}>
     <circle cx="12" cy="12" r="4" />
@@ -125,6 +131,13 @@ export const FileIcon = (p: IconProps) => (
 export const CloseIcon = (p: IconProps) => (
   <Base {...p}>
     <path d="M6 6l12 12M18 6 6 18" />
+  </Base>
+)
+
+export const WalkIcon = (p: IconProps) => (
+  <Base {...p}>
+    <circle cx="13" cy="4" r="2" />
+    <path d="M9 21l2-6 3 3v3M7 12l3-4 4 1 2 4 3 1M11 15l1-6" />
   </Base>
 )
 
