@@ -1,0 +1,14 @@
+// Cloudflare hosting: a static site, no server code. `npm run deploy` builds and uploads dist/.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "allume",
+  "compatibility_date": "2026-12-10",
+  // Served at allume.allume.workers.dev. Per-version preview links aren't needed for a static site.
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    // Unknown paths (e.g. /tools/crop-video opened directly) get index.html, so the app's router handles them.
+    "not_found_handling": "single-page-application",
+  },
+}

@@ -96,4 +96,4 @@ The video tools share the FFmpeg engine (`src/lib/ffmpeg.ts`), command builders 
   so users never see "Map data not yet available". The street map can zoom further.
 - **Offline caching** stores OpenFreeMap street-map tiles that were viewed recently. Esri satellite tiles are not
   stored, as their terms don't allow it.
-- **Hosting:** any static host. `public/_redirects` makes deep links work on Cloudflare Pages.
+- **Hosting:** Cloudflare (free), configured in `wrangler.jsonc`: `npm run deploy` builds and uploads `dist/`. Deep links work through Cloudflare's single-page-app setting. Any other static host works too, as long as it serves `index.html` for unknown paths.
