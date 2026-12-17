@@ -110,6 +110,12 @@ export const DownloadIcon = (p: IconProps) => (
     <path d="M4 20h16" />
   </Base>
 )
+export const CrosshairIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 3v6M12 15v6M3 12h6M15 12h6" />
+    <circle cx="12" cy="12" r="1" />
+  </Base>
+)
 export const LocateIcon = (p: IconProps) => (
   <Base {...p}>
     <circle cx="12" cy="12" r="4" />

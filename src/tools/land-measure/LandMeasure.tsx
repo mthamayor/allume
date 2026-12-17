@@ -22,6 +22,7 @@ import {
   TrashIcon,
   UndoIcon,
   WalkIcon,
+  CrosshairIcon,
 } from '../../components/icons'
 import { circleRing, useGeolocation, useWakeLock } from '../../lib/geolocation'
 import { clearHandOff, peekHandOff } from '../../lib/handoff'
@@ -43,6 +44,7 @@ import {
   parseShapeFile,
   shapeThumbnail,
   type Shape,
+  distanceM,
 } from './geo'
 import { IMAGERY_MAX_ZOOM, imageryMaxZoomAt, mapZoomLimit } from './imagery'
 import { WalkPanel } from './WalkPanel'
@@ -77,6 +79,9 @@ const ACCENT = '#F4B63F'
 const MAP_MAX_ZOOM = 20
 const SOURCE = 'measure'
 const ME_SOURCE = 'me'
+const AIM_SOURCE = 'aim'
+/** How close (in screen pixels) the crosshair must be to the first corner to close the shape. */
+const SNAP_PX = 24
 /** Zoom used when jumping to the user's location (capped by the imagery limit where needed). */
 const LOCATE_ZOOM = 18
 /** Remembers whether the user turned location off, so the map doesn't start using it on the next visit. */
@@ -110,6 +115,18 @@ export default function LandMeasure() {
   const tracking = locationOn && geo.fix !== null
   /** Walking the boundary with GPS. */
   const [walking, setWalking] = useState(false)
+  /**
+   * Crosshair mode: a fixed crosshair in the middle of the map; drag the map under it and tap "Add point".
+   * Fingers are less precise than a mouse, so it's the default on touch screens.
+   */
+  const [crosshair, setCrosshair] = useState(
+    () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
+  )
+  const aiming = crosshair && !walking
+  /** The crosshair is over the first corner, so "Add point" will close the shape instead. */
+  const [aimNearFirst, setAimNearFirst] = useState(false)
+  const aimLabelRef = useRef<HTMLSpanElement>(null)
+  const updateAimRef = useRef<() => void>(() => {})
   useWakeLock(walking)
   /** Keep the map centred on the user (while walking, or after tapping "my location") until they pan. */
   const follow = useRef(false)
@@ -126,9 +143,9 @@ export default function LandMeasure() {
   const savedId = useRef<string | null>(null)
 
   // Latest values for map event handlers, which are attached once.
-  const live = useRef({ points, closed, mode })
+  const live = useRef({ points, closed, mode, aiming })
   useEffect(() => {
-    live.current = { points, closed, mode }
+    live.current = { points, closed, mode, aiming }
   })
 
   const isArea = mode === 'area'
@@ -215,9 +232,47 @@ export default function LandMeasure() {
           layout: { 'line-join': 'round', 'line-cap': 'round' },
         })
       }
+      if (!map.getSource(AIM_SOURCE)) {
+        // Crosshair mode: a dashed line from the last point to the crosshair, showing the next side.
+        map.addSource(AIM_SOURCE, { type: 'geojson', data: emptyFC })
+        map.addLayer({
+          id: 'aim-line',
+          type: 'line',
+          source: AIM_SOURCE,
+          paint: { 'line-color': '#ffffff', 'line-width': 2, 'line-dasharray': [2, 2] },
+        })
+      }
       const { points: p, closed: c, mode: m } = live.current
       ;(map.getSource(SOURCE) as GeoJSONSource).setData(shapeData(p, m === 'area' && c, m === 'area'))
+      updateAim()
     })
+
+    // Crosshair mode: keep the preview line, its length and the "close shape" snap in step with the map.
+    const updateAim = () => {
+      const { points: p, closed: c, mode: m, aiming: on } = live.current
+      const shapeDone = m === 'area' && c
+      const center = map.getCenter()
+      let target: LngLat = [center.lng, center.lat]
+      let near = false
+      if (on && !shapeDone && m === 'area' && p.length >= 3) {
+        const first = map.project(p[0]!)
+        const mid = map.project(center)
+        near = Math.hypot(first.x - mid.x, first.y - mid.y) < SNAP_PX
+        if (near) target = p[0]!
+      }
+      const last = p.at(-1)
+      const show = on && !shapeDone && last !== undefined
+      ;(map.getSource(AIM_SOURCE) as GeoJSONSource | undefined)?.setData(
+        show
+          ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [last, target] } }
+          : emptyFC,
+      )
+      if (aimLabelRef.current)
+        aimLabelRef.current.textContent = show ? formatLength(distanceM(last, target)) : ''
+      setAimNearFirst(near)
+    }
+    updateAimRef.current = updateAim
+    map.on('move', updateAim)
 
     // Satellite: stop zooming in where Esri's imagery runs out, instead of showing "Map data not yet available".
     const limitZoom = async () => {
@@ -241,8 +296,9 @@ export default function LandMeasure() {
     })
 
     map.on('click', (e) => {
-      const { points: p, closed: c, mode: m } = live.current
-      if (m === 'area' && c) return
+      const { points: p, closed: c, mode: m, aiming: on } = live.current
+      // In crosshair mode, points are added with the button, so a stray tap doesn't add one.
+      if (on || (m === 'area' && c)) return
       // Ignore clicks on or right next to an existing point: that's a corner click or half of a double-click.
       const nearExisting = p.some((pt) => {
         const a = map.project(pt)
@@ -544,6 +600,28 @@ export default function LandMeasure() {
     if (map && !map.isMoving()) map.easeTo({ padding: cameraPadding.current, duration: 400 })
   }, [walking])
 
+  useEffect(() => {
+    updateAimRef.current()
+  }, [points, closed, mode, aiming])
+
+  /** Crosshair mode: add a point exactly under the crosshair (or close the shape on the first corner). */
+  function addAtCrosshair() {
+    const map = mapRef.current
+    if (!map) return
+    if (isArea && aimNearFirst && points.length >= 3) {
+      setClosed(true)
+      return
+    }
+    const c = map.getCenter()
+    const last = points.at(-1)
+    if (last) {
+      const a = map.project(last)
+      const b = map.project(c)
+      if (Math.hypot(a.x - b.x, a.y - b.y) < 4) return // Same spot as the last point.
+    }
+    setPoints([...points, [c.lng, c.lat]])
+  }
+
   function saveLocationChoice(on: boolean) {
     setLocationOn(on)
     try {
@@ -606,6 +684,19 @@ export default function LandMeasure() {
   }
 
   const canExport = shapeClosed || (!isArea && points.length >= 2)
+  const crosshairHint = isArea
+    ? closed
+      ? 'Shape closed. Drag a corner to adjust, or clear to start again.'
+      : points.length === 0
+        ? 'Move the map to put the crosshair on a corner.'
+        : points.length < 3
+          ? 'Move the crosshair to the next corner.'
+          : aimNearFirst
+            ? 'On the first corner: close the shape.'
+            : 'Add more corners, or move to the first corner to close the shape.'
+    : points.length === 0
+      ? 'Move the map to put the crosshair where the line starts.'
+      : 'Move the crosshair to the next point.'
   const hint = isArea
     ? closed
       ? 'Shape closed. Drag a corner to adjust, or clear to start again.'
@@ -620,7 +711,7 @@ export default function LandMeasure() {
 
   return (
     <div className="flex flex-1 flex-col lg:flex-row">
-      <div className={`relative flex-1 lg:min-h-0 ${walking ? 'min-h-[78svh]' : 'min-h-[60vh]'}`}>
+      <div className={`relative flex-1 lg:min-h-0 ${walking || aiming ? 'min-h-[78svh]' : 'min-h-[60vh]'}`}>
         {/* MapLibre's CSS sets position: relative on the map element, so size it from a wrapper. */}
         <div className="absolute inset-0">
           <div ref={containerRef} className="h-full w-full" />
@@ -681,7 +772,7 @@ export default function LandMeasure() {
         <div
           role="toolbar"
           aria-label="Drawing tools"
-          className={`absolute top-1/2 left-4 flex -translate-y-1/2 flex-col gap-1 rounded-[22px] bg-ink p-2 ${walking ? 'max-lg:hidden' : ''}`}
+          className={`absolute left-4 flex flex-col gap-1 rounded-[22px] bg-ink p-2 max-lg:top-[124px] lg:top-1/2 lg:-translate-y-1/2 ${walking ? 'max-lg:hidden' : ''}`}
         >
           <ToolButton label="Measure area" active={isArea} onClick={() => changeMode('area')}>
             <AreaIcon />
@@ -689,10 +780,16 @@ export default function LandMeasure() {
           <ToolButton label="Measure distance" active={!isArea} onClick={() => changeMode('distance')}>
             <RulerIcon />
           </ToolButton>
-          <span className="mx-1.5 my-1 h-px bg-edge" />
-          <ToolButton label="Undo last point" onClick={undo} disabled={!points.length}>
-            <UndoIcon />
+          <ToolButton label="Crosshair mode" active={crosshair} onClick={() => setCrosshair((on) => !on)}>
+            <CrosshairIcon />
           </ToolButton>
+          <span className="mx-1.5 my-1 h-px bg-edge" />
+          {/* On phones in crosshair mode, Undo sits next to "Add corner" instead. */}
+          <div className={aiming ? 'max-lg:hidden' : ''}>
+            <ToolButton label="Undo last point" onClick={undo} disabled={!points.length}>
+              <UndoIcon />
+            </ToolButton>
+          </div>
           <ToolButton label="Clear" onClick={clear} disabled={!points.length}>
             <TrashIcon />
           </ToolButton>
@@ -734,6 +831,35 @@ export default function LandMeasure() {
             onFinish={() => setClosed(true)}
             onExit={() => setWalking(false)}
           />
+        ) : aiming ? (
+          <div className="absolute inset-x-3 bottom-9 z-10 mx-auto flex max-w-[480px] flex-col gap-2 rounded-[24px] bg-ink p-3 shadow-2xl">
+            <p aria-live="polite" className="px-2 pt-1 text-center text-sm text-soft">
+              {crosshairHint}
+            </p>
+            <div className="flex gap-2">
+              {points.length > 0 && (
+                <button
+                  type="button"
+                  onClick={undo}
+                  aria-label="Undo last point"
+                  className={`grid min-h-14 place-items-center rounded-full border border-edge-strong lg:hidden ${shapeClosed ? 'flex-1' : 'w-14'}`}
+                >
+                  <UndoIcon />
+                </button>
+              )}
+              {!shapeClosed && (
+                <button
+                  type="button"
+                  onClick={addAtCrosshair}
+                  className="min-h-14 flex-1 rounded-full bg-image text-lg font-semibold text-ink"
+                >
+                  {isArea && aimNearFirst && points.length >= 3
+                    ? 'Close shape'
+                    : `Add ${isArea ? 'corner' : 'point'} ${String.fromCharCode(65 + (points.length % 26))}`}
+                </button>
+              )}
+            </div>
+          </div>
         ) : (
           <p
             aria-live="polite"
@@ -741,6 +867,25 @@ export default function LandMeasure() {
           >
             {hint}
           </p>
+        )}
+
+        {aiming && !shapeClosed && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-1/2 z-[5] -translate-x-1/2 -translate-y-1/2"
+          >
+            <svg width="48" height="48" viewBox="0 0 48 48" className="block">
+              <g strokeLinecap="round">
+                <path d="M24 4v14M24 30v14M4 24h14M30 24h14" stroke="#0A0A0B" strokeWidth="5" />
+                <path d="M24 4v14M24 30v14M4 24h14M30 24h14" stroke="#fff" strokeWidth="2.5" />
+              </g>
+              <circle cx="24" cy="24" r="2.5" fill="#fff" stroke="#0A0A0B" strokeWidth="1.5" />
+            </svg>
+            <span
+              ref={aimLabelRef}
+              className="absolute top-full left-1/2 mt-1 -translate-x-1/2 rounded-full bg-ink px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-paper empty:hidden"
+            />
+          </div>
         )}
       </div>
 
