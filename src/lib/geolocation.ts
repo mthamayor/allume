@@ -12,15 +12,20 @@ export interface Fix {
 export type PermissionStatus = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported'
 
 /**
- * Follows the device's position. Starts by itself only if location permission was already granted,
- * so nobody gets a permission prompt just for opening the page. Call `start()` from a button to ask.
+ * Follows the device's position. With `autoStart`, starts by itself only if location permission was already
+ * granted, so nobody gets a permission prompt just for opening the page. Call `start()` from a button to ask,
+ * and `stop()` to stop using the location.
  */
-export function useGeolocation() {
+export function useGeolocation(autoStart = true) {
   const supported = typeof navigator !== 'undefined' && 'geolocation' in navigator
   const [status, setStatus] = useState<PermissionStatus>(supported ? 'unknown' : 'unsupported')
   const [fix, setFix] = useState<Fix | null>(null)
   const [error, setError] = useState<string | null>(null)
   const watchId = useRef<number | null>(null)
+  const autoStartRef = useRef(autoStart)
+  useEffect(() => {
+    autoStartRef.current = autoStart
+  })
 
   const start = useCallback(() => {
     if (!supported || watchId.current !== null) return
@@ -49,6 +54,13 @@ export function useGeolocation() {
     )
   }, [supported])
 
+  const stop = useCallback(() => {
+    if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current)
+    watchId.current = null
+    setFix(null)
+    setError(null)
+  }, [])
+
   useEffect(() => {
     if (!supported) return
     let alive = true
@@ -58,7 +70,7 @@ export function useGeolocation() {
       if (!alive || !permStatus) return
       perm = permStatus.state as PermissionStatus
       setStatus(perm)
-      if (perm === 'granted') start()
+      if (perm === 'granted' && autoStartRef.current) start()
     }
     navigator.permissions
       ?.query({ name: 'geolocation' })
@@ -76,7 +88,7 @@ export function useGeolocation() {
     }
   }, [supported, start])
 
-  return { status, fix, error, start }
+  return { status, fix, error, start, stop }
 }
 
 /**

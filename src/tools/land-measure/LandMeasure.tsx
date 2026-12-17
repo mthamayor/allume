@@ -79,6 +79,15 @@ const SOURCE = 'measure'
 const ME_SOURCE = 'me'
 /** Zoom used when jumping to the user's location (capped by the imagery limit where needed). */
 const LOCATE_ZOOM = 18
+/** Remembers whether the user turned location off, so the map doesn't start using it on the next visit. */
+const LOCATION_PREF = 'allume:use-location'
+function readLocationPref() {
+  try {
+    return localStorage.getItem(LOCATION_PREF) !== 'off'
+  } catch {
+    return true
+  }
+}
 
 export default function LandMeasure() {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -95,7 +104,10 @@ export default function LandMeasure() {
   const [notice, setNotice] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const online = useOnline()
-  const geo = useGeolocation()
+  /** The user's choice to use their location (on unless they turned it off). */
+  const [locationOn, setLocationOn] = useState(readLocationPref)
+  const geo = useGeolocation(locationOn)
+  const tracking = locationOn && geo.fix !== null
   /** Walking the boundary with GPS. */
   const [walking, setWalking] = useState(false)
   useWakeLock(walking)
@@ -439,6 +451,9 @@ export default function LandMeasure() {
     const q = query.trim()
     if (!map || !q) return
     setNotice(null)
+    // The user picked a place: stop following their GPS position, and don't auto-fly to it later.
+    follow.current = false
+    autoLocated.current = true
     const coords = parseCoordinates(q)
     if (coords) {
       moveTo(coords[0], coords[1], 17, (m, z) => m.flyTo({ center: coords, zoom: z }))
@@ -480,7 +495,11 @@ export default function LandMeasure() {
     const map = mapRef.current
     if (!map) return
     ;(map.getSource(ME_SOURCE) as GeoJSONSource | undefined)?.setData(meData(geo.fix))
-    if (!geo.fix) return
+    if (!geo.fix) {
+      meMarker.current?.remove()
+      meMarker.current = null
+      return
+    }
     const at: LngLat = [geo.fix.lng, geo.fix.lat]
     if (!meMarker.current) {
       const el = document.createElement('span')
@@ -525,6 +544,29 @@ export default function LandMeasure() {
     if (map && !map.isMoving()) map.easeTo({ padding: cameraPadding.current, duration: 400 })
   }, [walking])
 
+  function saveLocationChoice(on: boolean) {
+    setLocationOn(on)
+    try {
+      localStorage.setItem(LOCATION_PREF, on ? 'on' : 'off')
+    } catch {
+      // Private mode etc.: the choice just isn't remembered.
+    }
+  }
+
+  /** The location button: turns location on (and goes there), or off (stops GPS, removes the dot). */
+  function toggleLocation() {
+    if (tracking) {
+      saveLocationChoice(false)
+      geo.stop()
+      follow.current = false
+      flyOnNextFix.current = false
+      setWalking(false)
+      return
+    }
+    saveLocationChoice(true)
+    locate()
+  }
+
   function locate() {
     if (geo.status === 'denied') {
       setNotice('Location is blocked for this site. Allow it in your browser settings, then try again.')
@@ -547,6 +589,7 @@ export default function LandMeasure() {
       setNotice('Walking a boundary needs your location. Allow it for this site in your browser settings.')
       return
     }
+    saveLocationChoice(true)
     setWalking(true)
     // The panel isn't on screen yet: estimate its height so the first flight already lands above it.
     cameraPadding.current = { top: 0, left: 0, right: 0, bottom: 260 }
@@ -653,7 +696,11 @@ export default function LandMeasure() {
           <ToolButton label="Clear" onClick={clear} disabled={!points.length}>
             <TrashIcon />
           </ToolButton>
-          <ToolButton label="Go to my location" onClick={locate}>
+          <ToolButton
+            label={tracking ? 'Stop using my location' : 'Use my location'}
+            active={tracking}
+            onClick={toggleLocation}
+          >
             <LocateIcon />
           </ToolButton>
           <ToolButton

@@ -51,6 +51,62 @@ test.describe('with location permission', () => {
     }
   })
 
+  test('a searched place stays put while GPS keeps updating', async ({ page, context }) => {
+    await page.goto('/tools/land-measure')
+    await expect(page.locator('.me-dot')).toBeVisible()
+    await page.waitForTimeout(3000) // auto-zoom to the user, which turns on following
+    // Somewhere far away (Old Trafford, Manchester).
+    await page.getByLabel('Search a place or paste coordinates').fill('53.4631, -2.2913')
+    await page.keyboard.press('Enter')
+    // Wait for the long flight to land at street level (following pauses while the map is moving).
+    const scaleBar = page.locator('.maplibregl-ctrl-scale')
+    await expect
+      .poll(
+        async () => {
+          const t = await scaleBar.innerText()
+          return /^\d+\s+m$/.test(t) ? parseInt(t) : Infinity
+        },
+        { timeout: 20_000 },
+      )
+      .toBeLessThanOrEqual(100)
+    await page.waitForTimeout(500)
+    // New GPS readings arrive, as they do every second or so on a phone.
+    for (let i = 1; i <= 6; i++) {
+      await context.setGeolocation({ ...HOME, latitude: HOME.latitude + i * 0.0003, accuracy: 5 })
+      await page.waitForTimeout(1000)
+    }
+    await page.waitForTimeout(1000)
+    // The user's dot (in Lagos) is far off screen: the map stayed in Manchester.
+    const dot = await page.locator('.me-dot').boundingBox()
+    const map = (await page.locator('.maplibregl-canvas').boundingBox())!
+    const onScreen =
+      dot && dot.x > map.x && dot.x < map.x + map.width && dot.y > map.y && dot.y < map.y + map.height
+    expect(onScreen).toBeFalsy()
+  })
+
+  test('location can be turned off, and stays off on the next visit', async ({ page }) => {
+    await page.goto('/tools/land-measure')
+    await expect(page.locator('.me-dot')).toBeVisible()
+    await page.getByRole('button', { name: 'Stop using my location' }).click()
+    await expect(page.locator('.me-dot')).toHaveCount(0)
+
+    // Next visit: permission is still granted, but the map doesn't use it.
+    await page.reload()
+    await page.waitForTimeout(2500)
+    await expect(page.locator('.me-dot')).toHaveCount(0)
+    await expect(page.locator('.maplibregl-ctrl-scale')).toContainText('km')
+
+    // Turning it back on goes to the user.
+    const toggle = page.getByRole('button', { name: 'Use my location' })
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await toggle.click()
+    await expect(page.locator('.me-dot')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Stop using my location' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
   test('walking a 50 m square measures about 2,500 m²', async ({ page, context }) => {
     test.setTimeout(90_000)
     await page.goto('/tools/land-measure')
