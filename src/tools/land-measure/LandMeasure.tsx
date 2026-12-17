@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
+  addProtocol,
   Map as MapLibreMap,
   Marker,
   NavigationControl,
@@ -51,13 +52,19 @@ import {
   type Shape,
   distanceM,
 } from './geo'
-import { IMAGERY_MAX_ZOOM, imageryMaxZoomAt, mapZoomLimit } from './imagery'
+import { IMAGERY_MAX_ZOOM, imageryMaxZoomAt, mapZoomLimit, stretchedZoomLimit } from './imagery'
+import { loadStretchedTile } from './stretchTiles'
 import { WalkPanel } from './WalkPanel'
 
 setWorkerUrl(maplibreWorkerUrl)
+// Satellite tiles go through our handler, which enlarges the sharpest real imagery where Esri has none deeper.
+addProtocol('esri-stretch', loadStretchedTile)
 
 type Mode = 'area' | 'distance'
 type MapStyle = 'map' | 'satellite'
+
+/** The deepest the map goes. Satellite stops sooner where its imagery (even enlarged) runs out. */
+const MAP_MAX_ZOOM = 20
 
 // Free, no API key: OpenFreeMap (OpenStreetMap data) and Esri World Imagery.
 const STYLES: Record<MapStyle, string | StyleSpecification> = {
@@ -67,11 +74,10 @@ const STYLES: Record<MapStyle, string | StyleSpecification> = {
     sources: {
       sat: {
         type: 'raster',
-        tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        ],
+        // Esri World Imagery, via stretchTiles.ts (past the real imagery it enlarges the deepest real tile).
+        tiles: ['esri-stretch://{z}/{y}/{x}'],
         tileSize: 256,
-        maxzoom: 19,
+        maxzoom: MAP_MAX_ZOOM + 1, // 256 px tiles at map zoom 20 are zoom 21
         attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
       },
     },
@@ -80,8 +86,6 @@ const STYLES: Record<MapStyle, string | StyleSpecification> = {
 }
 
 const ACCENT = '#F4B63F'
-/** The street map has no gaps, so it can zoom in further than the satellite imagery. */
-const MAP_MAX_ZOOM = 20
 const SOURCE = 'measure'
 const ME_SOURCE = 'me'
 const AIM_SOURCE = 'aim'
@@ -183,9 +187,14 @@ export default function LandMeasure() {
     if (appliedStyle.current !== 'satellite') return
     void imageryMaxZoomAt(lng, lat).then((max) => {
       if (seq !== zoomCheck.current || appliedStyle.current !== 'satellite') return
-      const limit = mapZoomLimit(max)
-      if (!map.isMoving()) map.setMaxZoom(limit)
-      else if (limit < zoom) go(map, limit)
+      // Land on the sharpest real imagery; people can then zoom further into the enlarged version.
+      const sharp = mapZoomLimit(max)
+      if (map.isMoving()) {
+        if (sharp < zoom) go(map, sharp)
+        return
+      }
+      map.setMaxZoom(stretchedZoomLimit(max, MAP_MAX_ZOOM))
+      if (sharp < zoom && map.getZoom() > sharp) go(map, sharp)
     })
   }
 
@@ -197,7 +206,7 @@ export default function LandMeasure() {
       style: STYLES.satellite,
       center: [0, 20],
       zoom: 1.6,
-      maxZoom: mapZoomLimit(IMAGERY_MAX_ZOOM),
+      maxZoom: stretchedZoomLimit(IMAGERY_MAX_ZOOM, MAP_MAX_ZOOM),
       doubleClickZoom: false,
       attributionControl: { compact: true },
     })
@@ -282,7 +291,7 @@ export default function LandMeasure() {
     updateAimRef.current = updateAim
     map.on('move', updateAim)
 
-    // Satellite: stop zooming in where Esri's imagery runs out, instead of showing "Map data not yet available".
+    // Satellite: allow zooming a few levels past Esri's real imagery here (enlarged), then stop.
     const limitZoom = async () => {
       if (appliedStyle.current !== 'satellite') {
         map.setMaxZoom(MAP_MAX_ZOOM)
@@ -294,7 +303,7 @@ export default function LandMeasure() {
       // Ignore answers that arrive after the map has moved on or switched style. Changing the limit
       // mid-flight could also cut a fly-to short; the check when it lands sets it.
       if (seq !== zoomCheck.current || appliedStyle.current !== 'satellite' || map.isMoving()) return
-      map.setMaxZoom(mapZoomLimit(max))
+      map.setMaxZoom(stretchedZoomLimit(max, MAP_MAX_ZOOM))
     }
     limitZoomRef.current = () => void limitZoom()
     map.on('moveend', () => void limitZoom())

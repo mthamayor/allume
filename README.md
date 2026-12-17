@@ -45,21 +45,21 @@ The registry drives everything: the home grid, ⌘K search, the category rail an
 
 ## Tools
 
-| Tool               | Folder                     | Notes                                                                           |
-| ------------------ | -------------------------- | ------------------------------------------------------------------------------- |
-| MP4 → GIF          | `src/tools/mp4-to-gif`     | ffmpeg.wasm, loaded from jsDelivr on first use                                  |
-| Land measure       | `src/tools/land-measure`   | MapLibre + Turf; crosshair mode, GPS walking, KML/GeoJSON                       |
-| Resize image       | `src/tools/image-resize`   | Canvas, halving step by step when shrinking a lot                               |
-| JSON formatter     | `src/tools/json-format`    | Never saved to history (JSON often holds secrets)                               |
-| QR code            | `src/tools/qr-code`        | `qrcode-generator`, with UTF-8 text encoding; Wi-Fi codes                       |
-| Unit converter     | `src/tools/unit-convert`   | Shows every unit of a kind at once                                              |
-| Trim video         | `src/tools/trim-video`     | Fast (stream copy, keyframe) or Exact (re-encode to MP4)                        |
-| Compress video     | `src/tools/compress-video` | H.264 presets, or a bitrate worked out to fit 8–50 MB                           |
-| Crop video         | `src/tools/crop-video`     | Drag a box or pick 1:1, 9:16, 4:5, 16:9; FFmpeg `crop` filter, even pixel sizes |
-| HEIC → JPG         | `src/tools/heic-to-jpg`    | Safari decodes natively; elsewhere `heic-to` (~3 MB, cached on first use)       |
-| Merge PDF          | `src/tools/pdf-merge`      | `pdf-lib`; reorder, then merge                                                  |
-| Split PDF          | `src/tools/pdf-split`      | Page lists like `1-3, 8-`, every page, or every N pages (zip via `fflate`)      |
-| Currency converter | `src/tools/currency`       | Daily rates from ExchangeRate-API's free open endpoint, kept for offline use    |
+| Tool               | Folder                     | Notes                                                                                                                                        |
+| ------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| MP4 → GIF          | `src/tools/mp4-to-gif`     | ffmpeg.wasm, loaded from jsDelivr on first use                                                                                               |
+| Land measure       | `src/tools/land-measure`   | MapLibre + Turf; crosshair mode, GPS walking, KML/GeoJSON; satellite enlarges the sharpest imagery up to 3 levels deeper (`stretchTiles.ts`) |
+| Resize image       | `src/tools/image-resize`   | Canvas, halving step by step when shrinking a lot                                                                                            |
+| JSON formatter     | `src/tools/json-format`    | Never saved to history (JSON often holds secrets)                                                                                            |
+| QR code            | `src/tools/qr-code`        | `qrcode-generator`, with UTF-8 text encoding; Wi-Fi codes                                                                                    |
+| Unit converter     | `src/tools/unit-convert`   | Shows every unit of a kind at once                                                                                                           |
+| Trim video         | `src/tools/trim-video`     | Fast (stream copy, keyframe) or Exact (re-encode to MP4)                                                                                     |
+| Compress video     | `src/tools/compress-video` | H.264 presets, or a bitrate worked out to fit 8–50 MB                                                                                        |
+| Crop video         | `src/tools/crop-video`     | Drag a box or pick 1:1, 9:16, 4:5, 16:9; FFmpeg `crop` filter, even pixel sizes                                                              |
+| HEIC → JPG         | `src/tools/heic-to-jpg`    | Safari decodes natively; elsewhere `heic-to` (~3 MB, cached on first use)                                                                    |
+| Merge PDF          | `src/tools/pdf-merge`      | `pdf-lib`; reorder, then merge                                                                                                               |
+| Split PDF          | `src/tools/pdf-split`      | Page lists like `1-3, 8-`, every page, or every N pages (zip via `fflate`)                                                                   |
+| Currency converter | `src/tools/currency`       | Daily rates from ExchangeRate-API's free open endpoint, kept for offline use                                                                 |
 
 Shared pieces for tool pages (pills, labels, drop zone, side panel) are in `src/components/ui.tsx`.
 The video tools share the FFmpeg engine (`src/lib/ffmpeg.ts`), command builders (`src/lib/video.ts`) and the
