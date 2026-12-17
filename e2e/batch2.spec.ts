@@ -219,4 +219,50 @@ test.describe('Video tools', () => {
     expect(bytes.subarray(4, 8).toString()).toBe('ftyp')
     await expect(page.getByText('Compressed', { exact: true }).locator('..')).toContainText(/\d.*%/)
   })
+
+  test('crops to a shape or a dragged box', async ({ page }) => {
+    await page.goto('/tools/crop-video')
+    await page.getByLabel(/Choose a file/).setInputFiles(await makeTestVideo(page, 2)) // 320×180
+    const size = page.getByTestId('crop-size')
+    await expect(size).toHaveText('320 × 180')
+    await expect(page.getByRole('button', { name: 'Crop video', exact: true })).toBeDisabled()
+
+    await page.getByRole('button', { name: '1:1' }).click()
+    await expect(size).toHaveText('180 × 180')
+    await page.getByRole('button', { name: 'Free' }).click()
+
+    // Drag the bottom-right corner up and left by a quarter of the stage.
+    const stage = (await page.getByRole('group', { name: /^Crop area/ }).boundingBox())!
+    const corner = (await page.locator('[data-handle="se"]').boundingBox())!
+    const cx = corner.x + corner.width / 2
+    const cy = corner.y + corner.height / 2
+    await page.mouse.move(cx, cy)
+    await page.mouse.down()
+    await page.mouse.move(cx - stage.width / 4, cy - stage.height / 4, { steps: 5 })
+    await page.mouse.up()
+    const [w, h] = (await size.textContent())!.split(' × ').map(Number)
+    expect(w).toBeLessThan(180)
+    expect(h).toBeLessThan(150)
+
+    // Arrow keys move the box without changing its size.
+    await page.getByRole('group', { name: /^Crop area/ }).focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(size).toHaveText(`${w} × ${h}`)
+
+    const download = page.waitForEvent('download', { timeout: 120_000 })
+    await page.getByRole('button', { name: 'Crop video', exact: true }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('test-cropped.mp4')
+    const bytes = await readFile((await file.path())!)
+    const dims = await page.evaluate(async (b64) => {
+      const v = document.createElement('video')
+      v.muted = true
+      v.src = URL.createObjectURL(
+        new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'video/mp4' }),
+      )
+      await new Promise((r, j) => ((v.onloadedmetadata = r), (v.onerror = j)))
+      return [v.videoWidth, v.videoHeight]
+    }, bytes.toString('base64'))
+    expect(dims).toEqual([w, h])
+  })
 })

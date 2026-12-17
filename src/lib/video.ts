@@ -178,3 +178,36 @@ export function buildCompressArgs(o: {
     output,
   }
 }
+
+/** Crops to a rectangle (in pixels, even sizes) and re-encodes as MP4. Crop can't be done by copying streams. */
+export function buildCropArgs(o: {
+  inputName: string
+  crop: { x: number; y: number; w: number; h: number }
+}) {
+  const { x, y, w, h } = o.crop
+  const output = 'output.mp4'
+  return {
+    args: [
+      '-i',
+      o.inputName,
+      '-vf',
+      `crop=${w}:${h}:${x}:${y}`,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '20',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '160k',
+      '-movflags',
+      '+faststart',
+      output,
+    ],
+    output,
+  }
+}

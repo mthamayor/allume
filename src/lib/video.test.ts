@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildCompressArgs,
+  buildCropArgs,
   buildTrimArgs,
   maxSideForKbps,
   outputNameFor,
@@ -81,5 +82,16 @@ describe('compression', () => {
 describe('outputNameFor', () => {
   it('makes a safe name with a suffix', () => {
     expect(outputNameFor('My clip (1).mov', 'trimmed', 'mp4')).toBe('My-clip-1-trimmed.mp4')
+  })
+})
+
+describe('buildCropArgs', () => {
+  it('crops with FFmpeg’s crop filter (width:height:x:y)', () => {
+    const { args, output } = buildCropArgs({
+      inputName: 'input.mov',
+      crop: { x: 420, y: 0, w: 1080, h: 1080 },
+    })
+    expect(args.slice(0, 4)).toEqual(['-i', 'input.mov', '-vf', 'crop=1080:1080:420:0'])
+    expect(output).toBe('output.mp4')
   })
 })
