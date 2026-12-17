@@ -157,6 +157,14 @@ export const CloseIcon = (p: IconProps) => (
   </Base>
 )
 
+/** iOS-style Share icon (box with an arrow pointing up), as people see it in Safari. */
+export const ShareIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 3v12M8 7l4-4 4 4" />
+    <path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2" />
+  </Base>
+)
+
 export const WalkIcon = (p: IconProps) => (
   <Base {...p}>
     <circle cx="13" cy="4" r="2" />

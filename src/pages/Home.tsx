@@ -1,11 +1,11 @@
 import { Link } from 'react-router'
 import { Logo } from '../components/Logo'
 import { ShortcutHint, useCommandPalette } from '../components/CommandPalette'
-import { categoryIcons, SearchIcon, StarIcon } from '../components/icons'
+import { categoryIcons, CloseIcon, SearchIcon, ShareIcon, StarIcon } from '../components/icons'
 import { FileDrop } from '../components/FileDrop'
 import { RecentWork } from '../components/RecentWork'
 import { useFavourites } from '../lib/favourites'
-import { useInstallPrompt } from '../lib/pwa'
+import { useInstallPrompt, useIosInstallHint } from '../lib/pwa'
 import { categories, getCategory, getTool, isReady, tools, toolsIn, type Category } from '../tools/registry'
 
 const readyCount = tools.filter(isReady).length
@@ -44,6 +44,8 @@ export function Home() {
           </button>
         )}
       </header>
+
+      <IosInstallHint />
 
       <main>
         <section className="mx-auto max-w-[1360px] px-6 pt-16 pb-14 sm:px-10 sm:pt-20">
@@ -111,6 +113,36 @@ export function Home() {
         <span>Stop downloading apps for one job.</span>
       </footer>
     </div>
+  )
+}
+
+/** iPhone/iPad only: iOS has no install button for websites, so explain Share → Add to Home Screen. */
+function IosInstallHint() {
+  const { show, dismiss } = useIosInstallHint()
+  if (!show) return null
+  return (
+    <aside
+      aria-label="Install Allume"
+      className="mx-auto mt-2 flex max-w-[1360px] items-start gap-3 px-6 sm:px-10"
+    >
+      <div className="flex flex-1 items-start gap-3 rounded-2xl border border-edge bg-surface py-3 pr-2 pl-4">
+        <ShareIcon size={20} className="mt-0.5 shrink-0 text-image" />
+        <p className="flex-1 text-[15px] leading-snug text-soft">
+          <span className="font-semibold text-paper">Install Allume:</span> tap{' '}
+          <span className="font-semibold text-paper">Share</span>, then{' '}
+          <span className="font-semibold text-paper">Add to Home Screen</span>. It opens like an app and works
+          offline.
+        </p>
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="Dismiss"
+          className="grid size-11 shrink-0 place-items-center rounded-full text-muted hover:text-paper"
+        >
+          <CloseIcon size={18} />
+        </button>
+      </div>
+    </aside>
   )
 }
 

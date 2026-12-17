@@ -60,3 +60,43 @@ export function useOnline(): boolean {
     () => true,
   )
 }
+
+/**
+ * True on iPhone and iPad. iPadOS reports itself as a Mac, so a "Mac" with a touch screen counts too.
+ * iOS never offers an install button to websites: people have to use Share → Add to Home Screen.
+ */
+export function isIos(userAgent: string, maxTouchPoints: number): boolean {
+  if (/iPhone|iPad|iPod/.test(userAgent)) return true
+  return /Macintosh/.test(userAgent) && maxTouchPoints > 1
+}
+
+/** True when Allume is running as an installed app rather than in a browser tab. */
+export function isInstalled(): boolean {
+  if (typeof window === 'undefined') return false
+  const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true
+  return iosStandalone || window.matchMedia('(display-mode: standalone)').matches
+}
+
+const IOS_HINT_KEY = 'allume:ios-install-hint-dismissed'
+
+/** Whether to show the "Add to Home Screen" hint, and a function to hide it for good. */
+export function useIosInstallHint(): { show: boolean; dismiss: () => void } {
+  const [show, setShow] = useState(() => {
+    if (typeof window === 'undefined') return false
+    if (!isIos(navigator.userAgent, navigator.maxTouchPoints) || isInstalled()) return false
+    try {
+      return localStorage.getItem(IOS_HINT_KEY) === null
+    } catch {
+      return true
+    }
+  })
+  const dismiss = () => {
+    setShow(false)
+    try {
+      localStorage.setItem(IOS_HINT_KEY, '1')
+    } catch {
+      // Storage blocked (private mode): the hint just comes back next visit.
+    }
+  }
+  return { show, dismiss }
+}
