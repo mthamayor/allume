@@ -134,6 +134,13 @@ export const FileIcon = (p: IconProps) => (
     <path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3" />
   </Base>
 )
+export const MoreIcon = (p: IconProps) => (
+  <Base {...p}>
+    <circle cx="5" cy="12" r="1.2" />
+    <circle cx="12" cy="12" r="1.2" />
+    <circle cx="19" cy="12" r="1.2" />
+  </Base>
+)
 export const CloseIcon = (p: IconProps) => (
   <Base {...p}>
     <path d="M6 6l12 12M18 6 6 18" />

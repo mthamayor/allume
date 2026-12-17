@@ -82,7 +82,7 @@ export function WalkPanel({
     <section
       ref={ref}
       aria-label="Walk the boundary"
-      className="absolute inset-x-3 bottom-9 z-10 mx-auto flex max-w-[480px] flex-col gap-3 rounded-[24px] bg-ink p-4 shadow-2xl sm:p-5"
+      className="absolute inset-x-3 bottom-8 z-10 mx-auto flex max-w-[480px] flex-col gap-2.5 rounded-[22px] bg-ink p-3 shadow-2xl lg:bottom-9 lg:gap-3 lg:p-5"
     >
       <div className="flex items-center gap-2.5 text-sm" aria-live="polite">
         {fix && quality ? (
@@ -113,7 +113,7 @@ export function WalkPanel({
           type="button"
           onClick={start}
           disabled={!fix || sampling !== null}
-          className="relative min-h-16 overflow-hidden rounded-full bg-image text-lg font-semibold text-ink disabled:opacity-60"
+          className="relative min-h-14 overflow-hidden rounded-full bg-image text-base font-semibold text-ink disabled:opacity-60 lg:min-h-16 lg:text-lg"
         >
           {sampling && (
             <span
@@ -135,7 +135,7 @@ export function WalkPanel({
           type="button"
           onClick={onUndo}
           disabled={!pointCount || sampling !== null}
-          className="min-h-11 flex-1 rounded-full border border-edge-strong text-sm font-semibold disabled:opacity-40"
+          className="min-h-10 flex-1 rounded-full border border-edge-strong text-sm font-semibold disabled:opacity-40 lg:min-h-11"
         >
           Undo
         </button>
@@ -144,7 +144,7 @@ export function WalkPanel({
             type="button"
             onClick={onFinish}
             disabled={pointCount < 3 || closed || sampling !== null}
-            className="min-h-11 flex-1 rounded-full border border-edge-strong text-sm font-semibold disabled:opacity-40"
+            className="min-h-10 flex-1 rounded-full border border-edge-strong text-sm font-semibold disabled:opacity-40 lg:min-h-11"
           >
             Finish shape
           </button>

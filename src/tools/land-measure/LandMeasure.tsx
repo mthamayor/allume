@@ -12,7 +12,11 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // MapLibre finds its worker relative to its own file, which breaks once bundled. Vite builds the worker
 // (with its imports) as its own bundle and gives us the URL to hand to MapLibre.
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+import { LogoMark } from '../../components/Logo'
+import { ToolMenu } from '../../pages/ToolPage'
+import { COMPACT, useMediaQuery } from '../../lib/useMediaQuery'
+import { getTool } from '../registry'
 import {
   AreaIcon,
   FileIcon,
@@ -23,6 +27,7 @@ import {
   UndoIcon,
   WalkIcon,
   CrosshairIcon,
+  CloseIcon,
 } from '../../components/icons'
 import { circleRing, useGeolocation, useWakeLock } from '../../lib/geolocation'
 import { clearHandOff, peekHandOff } from '../../lib/handoff'
@@ -126,6 +131,9 @@ export default function LandMeasure() {
   /** The crosshair is over the first corner, so "Add point" will close the shape instead. */
   const [aimNearFirst, setAimNearFirst] = useState(false)
   const aimLabelRef = useRef<HTMLSpanElement>(null)
+  /** Phones: the full measurements open in a bottom sheet from the top bar. */
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const compact = useMediaQuery(COMPACT)
   const updateAimRef = useRef<() => void>(() => {})
   useWakeLock(walking)
   /** Keep the map centred on the user (while walking, or after tapping "my location") until they pan. */
@@ -604,6 +612,13 @@ export default function LandMeasure() {
     updateAimRef.current()
   }, [points, closed, mode, aiming])
 
+  useEffect(() => {
+    if (!detailsOpen) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setDetailsOpen(false)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [detailsOpen])
+
   /** Crosshair mode: add a point exactly under the crosshair (or close the shape on the first corner). */
   function addAtCrosshair() {
     const map = mapRef.current
@@ -684,16 +699,34 @@ export default function LandMeasure() {
   }
 
   const canExport = shapeClosed || (!isArea && points.length >= 2)
+  // The phone top bar: the one number that matters, and a line of context.
+  const noun = isArea ? 'corner' : 'point'
+  const count = `${points.length} ${noun}${points.length === 1 ? '' : 's'}`
+  const headline = !points.length
+    ? 'Land measure'
+    : isArea
+      ? `${formatArea(area || previewArea, unit)} ${AREA_UNITS[unit].short}`
+      : formatLength(totalLength)
+  const subline = !points.length
+    ? isArea
+      ? 'Add corners to measure an area'
+      : 'Add points to measure a distance'
+    : isArea
+      ? points.length === 1
+        ? '1 corner · keep adding'
+        : `${count} · ${formatLength(totalLength)} ${closed ? 'perimeter' : 'so far'}`
+      : `${count} along the line`
+
   const crosshairHint = isArea
     ? closed
-      ? 'Shape closed. Drag a corner to adjust, or clear to start again.'
+      ? 'Shape closed. Drag a corner to adjust it.'
       : points.length === 0
         ? 'Move the map to put the crosshair on a corner.'
         : points.length < 3
           ? 'Move the crosshair to the next corner.'
           : aimNearFirst
             ? 'On the first corner: close the shape.'
-            : 'Add more corners, or move to the first corner to close the shape.'
+            : 'Add corners, or aim at the first one to close.'
     : points.length === 0
       ? 'Move the map to put the crosshair where the line starts.'
       : 'Move the crosshair to the next point.'
@@ -711,19 +744,50 @@ export default function LandMeasure() {
 
   return (
     <div className="flex flex-1 flex-col lg:flex-row">
-      <div className={`relative flex-1 lg:min-h-0 ${walking || aiming ? 'min-h-[78svh]' : 'min-h-[60vh]'}`}>
+      {/* Phones: the top bar shows the live measurement; everything else is a tap away. */}
+      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2 lg:hidden">
+        <Link to="/" aria-label="All tools" className="grid size-10 shrink-0 place-items-center">
+          <LogoMark size={24} />
+        </Link>
+        <h1 className="sr-only">Land measure</h1>
+        <button
+          type="button"
+          onClick={() => setDetailsOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`${headline}, ${subline}. Show measurement details`}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1 text-left hover:bg-surface"
+        >
+          <span className="min-w-0 flex-1" aria-hidden="true">
+            <span
+              data-testid="headline"
+              className={`block truncate font-display leading-tight font-extrabold tracking-[-0.03em] ${points.length ? 'text-xl' : 'text-lg'}`}
+            >
+              {headline}
+            </span>
+            <span data-testid="subline" className="block truncate text-xs text-muted">
+              {subline}
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full border border-edge-strong px-3 py-1.5 text-xs font-semibold text-soft">
+            Details
+          </span>
+        </button>
+        <ToolMenu tool={getTool('land-measure')!} />
+      </header>
+
+      <div className="relative max-lg:h-[calc(100dvh-56px)] lg:min-h-0 lg:flex-1">
         {/* MapLibre's CSS sets position: relative on the map element, so size it from a wrapper. */}
         <div className="absolute inset-0">
           <div ref={containerRef} className="h-full w-full" />
         </div>
 
-        <div className="pointer-events-none absolute inset-x-4 top-4 flex flex-wrap items-start gap-3">
+        <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start gap-2 lg:inset-x-4 lg:top-4 lg:flex-wrap lg:gap-3">
           <form
             onSubmit={search}
             role="search"
-            className="pointer-events-auto flex min-w-0 flex-[0_1_420px] flex-col gap-2"
+            className="pointer-events-auto flex min-w-0 flex-1 flex-col gap-2 lg:flex-[0_1_420px]"
           >
-            <div className="flex min-h-12 items-center gap-2.5 rounded-full bg-ink px-4">
+            <div className="flex min-h-11 items-center gap-2 rounded-full bg-ink pr-1 pl-3.5 lg:min-h-12 lg:gap-2.5 lg:px-4">
               <SearchIcon size={18} className="text-muted" />
               <label htmlFor="place" className="sr-only">
                 Search a place or paste coordinates
@@ -732,7 +796,7 @@ export default function LandMeasure() {
                 id="place"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search an address or paste coordinates"
+                placeholder="Search a place or coordinates"
                 className="min-w-0 flex-1 bg-transparent text-[15px] font-medium outline-none placeholder:text-muted"
               />
               <button
@@ -749,7 +813,7 @@ export default function LandMeasure() {
               </p>
             )}
           </form>
-          <div className="flex-1" />
+          <div className="flex-1 max-lg:hidden" />
           <div
             role="group"
             aria-label="Map style"
@@ -761,7 +825,7 @@ export default function LandMeasure() {
                 type="button"
                 aria-pressed={mapStyle === s}
                 onClick={() => setMapStyle(s)}
-                className={`min-h-10 rounded-full px-4 text-sm font-semibold capitalize ${mapStyle === s ? 'bg-paper text-ink' : 'text-soft'}`}
+                className={`min-h-9 rounded-full px-3 text-[13px] font-semibold capitalize lg:min-h-10 lg:px-4 lg:text-sm ${mapStyle === s ? 'bg-paper text-ink' : 'text-soft'}`}
               >
                 {s}
               </button>
@@ -772,7 +836,7 @@ export default function LandMeasure() {
         <div
           role="toolbar"
           aria-label="Drawing tools"
-          className={`absolute left-4 flex flex-col gap-1 rounded-[22px] bg-ink p-2 max-lg:top-[124px] lg:top-1/2 lg:-translate-y-1/2 ${walking ? 'max-lg:hidden' : ''}`}
+          className={`absolute left-3 flex flex-col gap-0.5 rounded-[18px] bg-ink p-1.5 max-lg:top-[64px] lg:top-1/2 lg:left-4 lg:-translate-y-1/2 lg:gap-1 lg:rounded-[22px] lg:p-2 ${walking ? 'max-lg:hidden' : ''}`}
         >
           <ToolButton label="Measure area" active={isArea} onClick={() => changeMode('area')}>
             <AreaIcon />
@@ -832,8 +896,8 @@ export default function LandMeasure() {
             onExit={() => setWalking(false)}
           />
         ) : aiming ? (
-          <div className="absolute inset-x-3 bottom-9 z-10 mx-auto flex max-w-[480px] flex-col gap-2 rounded-[24px] bg-ink p-3 shadow-2xl">
-            <p aria-live="polite" className="px-2 pt-1 text-center text-sm text-soft">
+          <div className="absolute inset-x-3 bottom-8 z-10 mx-auto flex max-w-[480px] flex-col gap-2 rounded-[22px] bg-ink p-2.5 shadow-2xl lg:bottom-9 lg:p-3">
+            <p aria-live="polite" className="px-2 pt-0.5 text-center text-[13px] text-soft lg:text-sm">
               {crosshairHint}
             </p>
             <div className="flex gap-2">
@@ -842,16 +906,25 @@ export default function LandMeasure() {
                   type="button"
                   onClick={undo}
                   aria-label="Undo last point"
-                  className={`grid min-h-14 place-items-center rounded-full border border-edge-strong lg:hidden ${shapeClosed ? 'flex-1' : 'w-14'}`}
+                  className="grid min-h-12 w-12 place-items-center rounded-full border border-edge-strong lg:hidden"
                 >
                   <UndoIcon />
+                </button>
+              )}
+              {shapeClosed && (
+                <button
+                  type="button"
+                  onClick={() => setDetailsOpen(true)}
+                  className="min-h-12 flex-1 rounded-full bg-paper text-base font-semibold text-ink lg:hidden"
+                >
+                  See details
                 </button>
               )}
               {!shapeClosed && (
                 <button
                   type="button"
                   onClick={addAtCrosshair}
-                  className="min-h-14 flex-1 rounded-full bg-image text-lg font-semibold text-ink"
+                  className="min-h-12 flex-1 rounded-full bg-image text-base font-semibold text-ink lg:min-h-14 lg:text-lg"
                 >
                   {isArea && aimNearFirst && points.length >= 3
                     ? 'Close shape'
@@ -889,7 +962,31 @@ export default function LandMeasure() {
         )}
       </div>
 
-      <aside className="flex w-full flex-col gap-5 border-line p-7 lg:w-[380px] lg:border-l">
+      {detailsOpen && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+          onClick={() => setDetailsOpen(false)}
+        />
+      )}
+      {/* Desktop: the side panel. Phones: a bottom sheet opened from the top bar. */}
+      <aside
+        role={compact ? 'dialog' : undefined}
+        aria-modal={compact ? true : undefined}
+        aria-label={compact ? 'Measurement details' : undefined}
+        className={`flex w-full flex-col gap-5 border-line p-7 lg:w-[380px] lg:border-l max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:max-h-[85dvh] max-lg:overflow-y-auto max-lg:rounded-t-[28px] max-lg:border-t max-lg:border-edge max-lg:bg-ink max-lg:p-5 max-lg:pb-[max(20px,env(safe-area-inset-bottom))] ${detailsOpen ? '' : 'max-lg:hidden'}`}
+      >
+        <div className="flex items-center justify-between lg:hidden">
+          <h2 className="font-display text-xl font-extrabold tracking-[-0.03em]">Details</h2>
+          <button
+            type="button"
+            onClick={() => setDetailsOpen(false)}
+            aria-label="Close details"
+            className="grid size-10 place-items-center rounded-full bg-surface"
+          >
+            <CloseIcon size={18} />
+          </button>
+        </div>
         {isArea ? (
           <div>
             <p className="text-[13px] font-semibold text-image">
@@ -1054,7 +1151,7 @@ function ToolButton({
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
-      className={`grid size-12 place-items-center rounded-[14px] disabled:opacity-35 ${active ? 'bg-image text-ink' : 'text-soft hover:bg-surface'}`}
+      className={`grid size-10 place-items-center rounded-xl disabled:opacity-35 lg:size-12 lg:rounded-[14px] ${active ? 'bg-image text-ink' : 'text-soft hover:bg-surface'}`}
     >
       {children}
     </button>

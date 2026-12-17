@@ -140,3 +140,10 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Phones: pinch to zoom; the +/− buttons only take up space. */
+@media (max-width: 1023.98px) {
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+    display: none;
+  }
+}

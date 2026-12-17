@@ -24,6 +24,11 @@ export interface Tool {
   accepts?: string[]
   /** Loads the tool's page on demand, so each tool's code is only downloaded when opened. */
   load?: () => Promise<{ default: ComponentType }>
+  /**
+   * The tool draws its own top bar on phones (with <ToolMenu />), instead of the shared compact one:
+   * e.g. Land measure shows its live measurements there.
+   */
+  ownCompactHeader?: boolean
 }
 
 export const categories: Category[] = [
@@ -53,6 +58,7 @@ export const tools: Tool[] = [
     keywords: ['area', 'land', 'plot', 'acre', 'hectare', 'map', 'distance', 'survey', 'measure', 'kml'],
     accepts: ['.kml', '.geojson', '.json', 'application/geo+json', 'application/vnd.google-earth.kml+xml'],
     load: () => import('./land-measure/LandMeasure'),
+    ownCompactHeader: true,
   },
   // Planned tools: listed so search and the home grid show what's coming.
   {
