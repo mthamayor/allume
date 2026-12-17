@@ -5,8 +5,12 @@
  */
 
 export const IMAGERY_MAX_ZOOM = 19
-const IMAGERY_MIN_CHECK = 13
-const TILEMAP = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tilemap'
+export const IMAGERY_MIN_CHECK = 13
+/** How many zoom levels past the sharpest real imagery the map may go, by enlarging it (3 = 8×). */
+export const STRETCH_LEVELS = 3
+const BASE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer'
+const TILEMAP = `${BASE}/tilemap`
+export const tileUrl = (z: number, y: number, x: number) => `${BASE}/tile/${z}/${y}/${x}`
 
 /** Web Mercator tile containing a point, as used by the map's tile URLs ({z}/{y}/{x}). */
 export function tileFor(lng: number, lat: number, z: number) {
@@ -28,21 +32,42 @@ export function tileFor(lng: number, lat: number, z: number) {
  */
 export const mapZoomLimit = (tileZoom: number) => tileZoom - 0.51
 
-const cache = new Map<string, Promise<boolean>>()
+/** The zoom limit with stretching: a few levels past the sharpest imagery, but never past `cap`. */
+export const stretchedZoomLimit = (tileZoom: number, cap: number) =>
+  Math.min(cap, mapZoomLimit(tileZoom + STRETCH_LEVELS))
+
+/**
+ * Esri's tilemap answers for a block of tiles at once. We ask in 8 × 8 blocks, so neighbouring tiles share one
+ * small request and the answer is usually already here by the time a tile needs it.
+ */
+const BLOCK = 8
+type Block = { data: number[]; top: number; left: number; width: number }
+const blocks = new Map<string, Promise<Block>>()
 
 async function hasImagery(lng: number, lat: number, z: number, fetchImpl: typeof fetch): Promise<boolean> {
   const { x, y } = tileFor(lng, lat, z)
-  const key = `${z}/${y}/${x}`
-  let hit = cache.get(key)
+  return hasImageryTile(z, y, x, fetchImpl)
+}
+
+/** Whether Esri has a real photo (not the placeholder) for one tile. Cached; failures aren't remembered. */
+export async function hasImageryTile(z: number, y: number, x: number, fetchImpl: typeof fetch = fetch) {
+  const top = Math.floor(y / BLOCK) * BLOCK
+  const left = Math.floor(x / BLOCK) * BLOCK
+  const key = `${z}/${top}/${left}`
+  let hit = blocks.get(key)
   if (!hit) {
-    hit = fetchImpl(`${TILEMAP}/${key}/1/1?f=json`)
-      .then((r) => r.json() as Promise<{ data?: number[] }>)
-      .then((d) => d.data?.[0] === 1)
+    hit = fetchImpl(`${TILEMAP}/${key}/${BLOCK}/${BLOCK}?f=json`)
+      .then(
+        (r) =>
+          r.json() as Promise<{ data?: number[]; location?: { top: number; left: number; width: number } }>,
+      )
+      .then((d) => ({ data: d.data ?? [], top, left, width: BLOCK, ...d.location }))
     // A failed lookup shouldn't be remembered: try again next time.
-    hit.catch(() => cache.delete(key))
-    cache.set(key, hit)
+    hit.catch(() => blocks.delete(key))
+    blocks.set(key, hit)
   }
-  return hit
+  const b = await hit
+  return b.data[(y - b.top) * b.width + (x - b.left)] === 1
 }
 
 /**

@@ -58,18 +58,32 @@ test('land measure draws a shape and reports its area', async ({ page }) => {
   await page.screenshot({ path: 'test-results/land-map-style.png' })
 })
 
-test('satellite zoom stops where imagery runs out', async ({ page }) => {
+test('satellite zooms past its imagery by enlarging it, then stops', async ({ page }) => {
+  // Every satellite tile Esri is asked for, as zoom levels.
+  const tileZooms: number[] = []
+  page.on('request', (r) => {
+    const m = /World_Imagery\/MapServer\/tile\/(\d+)\//.exec(r.url())
+    if (m) tileZooms.push(Number(m[1]))
+  })
   await page.goto('/tools/land-measure')
   // Rural Niger: Esri imagery only goes to zoom 17 here.
   await page.getByLabel('Search a place or paste coordinates').fill('16.5, 8.0')
   await page.keyboard.press('Enter')
   await page.waitForTimeout(4000)
+  const scale = page.locator('.maplibregl-ctrl-scale')
+  const landed = await scale.textContent()
   const zoomIn = page.getByRole('button', { name: 'Zoom in' })
-  for (let i = 0; i < 3 && (await zoomIn.isEnabled()); i++) {
+  let clicks = 0
+  for (; clicks < 8 && (await zoomIn.isEnabled()); clicks++) {
     await zoomIn.click()
     await page.waitForTimeout(1200)
   }
   await expect(zoomIn).toBeDisabled()
+  // It landed on the sharpest real imagery, then let us zoom about 3 more levels.
+  expect(clicks).toBeGreaterThanOrEqual(3)
+  expect(await scale.textContent()).not.toBe(landed)
+  // Deeper tiles were made by enlarging real zoom-17 tiles: Esri was never asked for its placeholders.
+  expect(Math.max(...tileZooms)).toBe(17)
   await page.screenshot({ path: 'test-results/land-max-zoom.png' })
   // The street map can still zoom further.
   await page.getByRole('button', { name: 'map', exact: true }).click()
