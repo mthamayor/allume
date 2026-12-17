@@ -11,9 +11,21 @@ describe('handoff', () => {
     expect(matchesType('.kml', file('Plot.KML'))).toBe(true)
   })
   it('finds tools that can open a file', () => {
-    expect(toolsAccepting(file('clip.mov', 'video/quicktime')).map((t) => t.id)).toEqual(['mp4-to-gif'])
+    expect(toolsAccepting(file('clip.mov', 'video/quicktime')).map((t) => t.id)).toEqual([
+      'mp4-to-gif',
+      'trim-video',
+      'compress-video',
+    ])
     expect(toolsAccepting(file('plot.kml')).map((t) => t.id)).toEqual(['land-measure'])
-    expect(toolsAccepting(file('clip.mp4', 'video/mp4'), 'mp4-to-gif')).toEqual([])
+    expect(toolsAccepting(file('clip.mp4', 'video/mp4'), 'mp4-to-gif').map((t) => t.id)).toEqual([
+      'trim-video',
+      'compress-video',
+    ])
+    expect(toolsAccepting(file('IMG_0001.HEIC', '')).map((t) => t.id)).toEqual(['heic-to-jpg'])
+    expect(toolsAccepting(file('scan.pdf', 'application/pdf')).map((t) => t.id)).toEqual([
+      'pdf-merge',
+      'pdf-split',
+    ])
     expect(toolsAccepting(file('notes.txt', 'text/plain'))).toEqual([])
   })
   it('delivers a file once, to the right tool', () => {

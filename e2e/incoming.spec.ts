@@ -19,10 +19,15 @@ async function paste(
   }, content)
 }
 
-test('pasting a video file opens MP4 → GIF', async ({ page }) => {
+test('pasting a video file offers the video tools', async ({ page }) => {
   await page.goto('/')
   await paste(page, { file: { name: 'clip.mp4', type: 'video/mp4', b64: MP4.toString('base64') } })
-  await expect(page).toHaveURL(/\/tools\/mp4-to-gif$/)
+  const dialog = page.getByRole('dialog', { name: 'Open clip.mp4 with…' })
+  for (const name of ['MP4 → GIF', 'Trim video', 'Compress video']) {
+    await expect(dialog.getByRole('button', { name })).toBeVisible()
+  }
+  await dialog.getByRole('button', { name: 'Trim video' }).click()
+  await expect(page).toHaveURL(/\/tools\/trim-video$/)
 })
 
 test('pasting an X link explains what to do instead', async ({ page }) => {
@@ -104,9 +109,10 @@ test.describe('sharing to Allume from another app', () => {
       { ...form, b64: MP4.toString('base64') },
     )
 
-  test('a shared video opens in MP4 → GIF', async ({ page }) => {
+  test('a shared video can go to any video tool', async ({ page }) => {
     expect(await share(page, { file: true })).toBe('/?shared=1')
     await page.goto('/?shared=1')
+    await page.getByRole('dialog').getByRole('button', { name: 'MP4 → GIF' }).click()
     await expect(page).toHaveURL(/\/tools\/mp4-to-gif$/)
   })
 

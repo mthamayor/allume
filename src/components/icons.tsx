@@ -128,6 +128,16 @@ export const StarIcon = ({ filled, ...p }: IconProps & { filled?: boolean }) => 
     <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" />
   </Base>
 )
+export const ChevronUpIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M6 15l6-6 6 6" />
+  </Base>
+)
+export const ChevronDownIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M6 9l6 6 6-6" />
+  </Base>
+)
 export const FileIcon = (p: IconProps) => (
   <Base {...p}>
     <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />

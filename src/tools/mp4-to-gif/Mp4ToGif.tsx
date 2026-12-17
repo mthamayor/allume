@@ -4,7 +4,7 @@ import { PauseIcon, PlayIcon, UploadIcon } from '../../components/icons'
 import { SendTo } from '../../components/SendTo'
 import { clearHandOff, peekHandOff } from '../../lib/handoff'
 import { addHistory, getHistory } from '../../lib/history'
-import { getFFmpeg, terminateFFmpeg } from './ffmpeg'
+import { getFFmpeg, terminateFFmpeg } from '../../lib/ffmpeg'
 import {
   buildGifArgs,
   estimateGifBytes,

@@ -68,7 +68,7 @@ export default function ImageResize() {
         setFile(null)
         setError(
           /heic|heif/i.test(file.type + file.name)
-            ? 'This browser can’t open HEIC photos yet. A HEIC → JPG tool is coming soon.'
+            ? 'This browser can’t open HEIC photos. Convert it with HEIC → JPG first, then resize it here.'
             : 'That file couldn’t be opened as an image.',
         )
       })

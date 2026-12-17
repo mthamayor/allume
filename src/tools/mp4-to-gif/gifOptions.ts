@@ -69,25 +69,7 @@ export function estimateGifBytes(
 }
 
 export { formatBytes } from '../../lib/format'
-
-export function formatTime(seconds: number) {
-  const m = Math.floor(seconds / 60)
-  const s = seconds - m * 60
-  return `${String(m).padStart(2, '0')}:${s.toFixed(1).padStart(4, '0')}`
-}
-
-/** Parses "time=00:00:02.10" from an FFmpeg log line into seconds, or null. */
-export function parseLogTime(line: string): number | null {
-  const m = /time=(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(line)
-  if (!m) return null
-  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])
-}
-
-/** A safe file name for the FFmpeg virtual file system, keeping the original extension. */
-export function inputNameFor(fileName: string) {
-  const ext = /\.([a-z0-9]{1,5})$/i.exec(fileName)?.[1]?.toLowerCase() ?? 'mp4'
-  return `input.${ext}`
-}
+export { formatTime, inputNameFor, parseLogTime } from '../../lib/video'
 
 export function gifNameFor(fileName: string) {
   const base = fileName.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '-') || 'clip'

@@ -73,6 +73,7 @@ export function DropZone({
   color,
   darkText,
   onFile,
+  onFiles,
   error,
 }: {
   title: string
@@ -80,14 +81,17 @@ export function DropZone({
   accept: string
   color: string
   darkText?: boolean
-  onFile: (f: File | undefined) => void
+  onFile?: (f: File | undefined) => void
+  /** Accept several files at once (e.g. PDFs to merge). */
+  onFiles?: (files: File[]) => void
   error?: string | null
 }) {
   const [over, setOver] = useState(false)
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
     setOver(false)
-    onFile(e.dataTransfer.files[0])
+    if (onFiles) onFiles([...e.dataTransfer.files])
+    else onFile?.(e.dataTransfer.files[0])
   }
   return (
     <div className="flex flex-1 p-4 md:p-8">
@@ -111,12 +115,20 @@ export function DropZone({
         </span>
         <span className="display text-[clamp(40px,5vw,64px)] leading-[0.95]">{title}</span>
         <span className="max-w-md text-lg text-muted">{hint}</span>
-        <span className="rounded-full bg-paper px-6 py-3.5 font-semibold text-ink">Choose a file</span>
+        <span className="rounded-full bg-paper px-6 py-3.5 font-semibold text-ink">
+          {onFiles ? 'Choose files' : 'Choose a file'}
+        </span>
         <input
           type="file"
           accept={accept}
+          multiple={Boolean(onFiles)}
           className="sr-only"
-          onChange={(e) => onFile(e.target.files?.[0])}
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])]
+            e.target.value = ''
+            if (onFiles) onFiles(files)
+            else onFile?.(files[0])
+          }}
         />
         {error && (
           <span role="alert" className="text-image">

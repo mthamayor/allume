@@ -51,9 +51,27 @@ export default defineConfig(({ mode }) => ({
       workbox: {
         // The app itself (pages, code, fonts, icons) is saved for offline use on first visit.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // Except the HEIC decoder (~3 MB): most people never need it (Safari decodes HEIC itself).
+        globIgnores: ['**/heic-to-*.js'],
         navigateFallback: '/index.html',
         importScripts: ['/share-target.js'],
         runtimeCaching: [
+          {
+            // The HEIC decoder: saved the first time it's used, then works offline.
+            urlPattern: ({ url }) => /\/assets\/heic-to-[\w-]+\.js$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'heic-decoder',
+              expiration: { maxEntries: 2 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            // Exchange rates: the app keeps its own copy too, this just lets the request answer offline.
+            urlPattern: /^https:\/\/open\.er-api\.com\//,
+            handler: 'NetworkFirst',
+            options: { cacheName: 'exchange-rates', expiration: { maxEntries: 2 }, networkTimeoutSeconds: 5 },
+          },
           {
             // The video converter engine (~31 MB): saved after first use, so GIFs work offline afterwards.
             urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/@ffmpeg\//,
