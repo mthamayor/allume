@@ -9,6 +9,7 @@ describe('registry', () => {
   })
   it('finds tools the way people type', () => {
     expect(searchTools('mp4 to gif')[0]?.id).toBe('mp4-to-gif')
+    expect(searchTools('mp4 to mp3')[0]?.id).toBe('extract-audio')
     expect(searchTools('acre')[0]?.id).toBe('land-measure')
     expect(searchTools('how big is my plot')).toEqual([])
     expect(searchTools('plot')[0]?.id).toBe('land-measure')

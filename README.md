@@ -59,6 +59,7 @@ The registry drives everything: the home grid, ⌘K search, the category rail an
 | Trim video         | `src/tools/trim-video`     | Fast (stream copy, keyframe) or Exact (re-encode to MP4)                                                                                     |
 | Compress video     | `src/tools/compress-video` | H.264 presets, or a bitrate worked out to fit 8–50 MB                                                                                        |
 | Crop video         | `src/tools/crop-video`     | Drag a box or pick 1:1, 9:16, 4:5, 16:9; FFmpeg `crop` filter, even pixel sizes                                                              |
+| Extract audio      | `src/tools/extract-audio`  | Original (stream copy into a container that suits the codec), MP3 or WAV; leaves out the video's metadata, such as location                  |
 | HEIC → JPG         | `src/tools/heic-to-jpg`    | Safari decodes natively; elsewhere `heic-to` (~3 MB, cached on first use)                                                                    |
 | Merge PDF          | `src/tools/pdf-merge`      | `pdf-lib`; reorder, then merge                                                                                                               |
 | Split PDF          | `src/tools/pdf-split`      | Page lists like `1-3, 8-`, every page, or every N pages (zip via `fflate`)                                                                   |
