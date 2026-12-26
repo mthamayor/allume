@@ -29,6 +29,11 @@ const SAMPLES = new Map(
   ]),
 )
 
+/** Whether this browser can pass pictures to other apps (phones mostly; also some computers). */
+const canShareFiles =
+  typeof navigator.share === 'function' &&
+  Boolean(navigator.canShare?.({ files: [new File(['x'], 'x.png', { type: 'image/png' })] }))
+
 /** Turn quotes into pictures: several pages, each with its own look, drawn entirely on the device. */
 export default function QuoteMaker() {
   const { project, change, startNew, missing } = useSavedProject()
@@ -53,6 +58,10 @@ function Editor({
   const [done, setDone] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [fits, setFits] = useState(true)
+  /** Pictures already made for sharing, still matching this project. */
+  const [ready, setReady] = useState<{ project: QuoteProject; format: ImageFormat; files: File[] } | null>(
+    null,
+  )
   const [deleted, setDeleted] = useState<{ page: QuotePage; index: number } | null>(null)
 
   const { pages, size } = project
@@ -99,30 +108,23 @@ function Editor({
     }
   }
 
-  const download = async (which: QuotePage[]) => {
+  const makePictures = async (which: QuotePage[]) => {
+    const files: File[] = []
+    // One at a time: phones have little memory for several full-size canvases.
+    for (const [i, p] of which.entries()) {
+      const blob = await exportPage(p, size, format)
+      const number = which.length > 1 ? `${String(i + 1).padStart(2, '0')}-` : ''
+      files.push(new File([blob], `${number}${fileBase(p.text)}.${format}`, { type: blob.type }))
+    }
+    return files
+  }
+
+  const start = async (job: () => Promise<void>) => {
     setBusy(true)
     setDone(null)
     setError(null)
     try {
-      const base = fileBase(which[0]!.text)
-      let file: File
-      if (which.length === 1) {
-        const blob = await exportPage(which[0]!, size, format)
-        file = new File([blob], `${base}.${format}`, { type: blob.type })
-      } else {
-        const entries: Record<string, Uint8Array> = {}
-        // One at a time: phones have little memory for several full-size canvases.
-        for (const [i, p] of which.entries()) {
-          const blob = await exportPage(p, size, format)
-          entries[`${String(i + 1).padStart(2, '0')}-${fileBase(p.text)}.${format}`] = new Uint8Array(
-            await blob.arrayBuffer(),
-          )
-        }
-        const zip = zipSync(entries, { level: 0 }) // pictures are already compressed
-        file = new File([zip as Uint8Array<ArrayBuffer>], `${base}-pages.zip`, { type: 'application/zip' })
-      }
-      downloadBlob(file, file.name)
-      setDone(`Done: ${file.name} (${formatBytes(file.size)}) was downloaded.`)
+      await job()
     } catch (e) {
       console.error(e)
       setError('The pictures couldn’t be made. Try fewer pages, or close other tabs to free up memory.')
@@ -131,25 +133,66 @@ function Editor({
     }
   }
 
+  const download = (which: QuotePage[]) =>
+    start(async () => {
+      const files = await makePictures(which)
+      let file = files[0]!
+      if (files.length > 1) {
+        const entries: Record<string, Uint8Array> = {}
+        for (const f of files) entries[f.name] = new Uint8Array(await f.arrayBuffer())
+        const zip = zipSync(entries, { level: 0 }) // pictures are already compressed
+        file = new File([zip as Uint8Array<ArrayBuffer>], `${fileBase(which[0]!.text)}-pages.zip`, {
+          type: 'application/zip',
+        })
+      }
+      downloadBlob(file, file.name)
+      setDone(`Done: ${file.name} (${formatBytes(file.size)}) was downloaded.`)
+    })
+
+  const share = () =>
+    start(async () => {
+      const files =
+        ready?.project === project && ready.format === format ? ready.files : await makePictures(filled)
+      setReady(null)
+      try {
+        await navigator.share({ files })
+      } catch (e) {
+        const name = e instanceof DOMException ? e.name : ''
+        if (name === 'AbortError') return // closed the share menu
+        if (name !== 'NotAllowedError') {
+          console.error(e)
+          return setError('Sharing didn’t work here. Download the pictures instead.')
+        }
+        // Browsers only open the share menu soon after a tap, and making many pictures can take longer.
+        setReady({ project, format, files })
+        setDone('Your pictures are ready. Tap Share once more.')
+      }
+    })
+
   const small =
     'min-h-11 rounded-full border border-edge-strong px-3 text-sm font-semibold hover:border-soft disabled:opacity-30 sm:px-4'
 
   return (
     <div className="flex flex-1 flex-col lg:flex-row">
-      <div className="flex min-w-0 flex-col gap-4 p-4 md:p-8 lg:sticky lg:top-0 lg:max-h-screen lg:flex-1 lg:self-start">
-        {missing && <p className="text-sm text-image">Those quotes are no longer in your history.</p>}
-        <div className="flex min-h-0 justify-center">
+      <div className="min-w-0 max-lg:contents lg:flex lg:flex-col lg:gap-4 lg:p-8 lg:sticky lg:top-0 lg:max-h-screen lg:flex-1 lg:self-start">
+        {missing && (
+          <p className="text-sm text-image max-lg:px-4 max-lg:pt-4">
+            Those quotes are no longer in your history.
+          </p>
+        )}
+        {/* On phones the picture stays in view while the settings scroll underneath. */}
+        <div className="flex min-h-0 justify-center max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-ink max-lg:px-4 max-lg:py-3">
           <PageCanvas
             page={page}
             size={size}
             width={SIZES[size].w}
             onFits={setFits}
             label={`Page ${index + 1}: ${page.text.trim() || 'empty'}`}
-            className="max-h-[46vh] max-w-full rounded-2xl lg:max-h-[62vh]"
+            className="max-h-[38svh] max-w-full rounded-2xl lg:max-h-[62vh]"
           />
         </div>
         {!fits && (
-          <p role="alert" className="text-center text-sm text-image">
+          <p role="alert" className="text-center text-sm text-image max-lg:px-4 max-lg:pb-2">
             This quote is too long for one page. Shorten it, or split it over two pages.
           </p>
         )}
@@ -199,7 +242,10 @@ function Editor({
           )}
         </div>
 
-        <ol aria-label="Pages" className="flex gap-3 overflow-x-auto p-1 pb-2">
+        <ol
+          aria-label="Pages"
+          className="flex shrink-0 gap-3 overflow-x-auto p-1 pb-2 max-lg:mx-4 max-lg:mt-2"
+        >
           {pages.map((p, i) => (
             <li key={p.id} className="shrink-0">
               <button
@@ -413,6 +459,16 @@ function Editor({
                 ? `Download ${filled.length} pictures (zip)`
                 : 'Download picture'}
           </button>
+          {canShareFiles && (
+            <button
+              type="button"
+              disabled={busy || !filled.length}
+              onClick={() => void share()}
+              className={small}
+            >
+              {filled.length > 1 ? `Share ${filled.length} pictures` : 'Share picture'}
+            </button>
+          )}
           {filled.length > 1 && (
             <button
               type="button"

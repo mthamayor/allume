@@ -1,7 +1,19 @@
 /** Page artwork, all drawn in code: nothing to download or license, and sharp at any size. */
 import type { FontId } from './fonts'
 
-export type TemplateId = 'aurora' | 'dusk' | 'paper' | 'night' | 'shapes' | 'bloom' | 'poster' | 'dunes'
+export type TemplateId =
+  | 'aurora'
+  | 'dusk'
+  | 'paper'
+  | 'night'
+  | 'shapes'
+  | 'bloom'
+  | 'poster'
+  | 'dunes'
+  | 'retro'
+  | 'confetti'
+  | 'waves'
+  | 'deco'
 
 export interface Palette {
   name: string
@@ -418,6 +430,195 @@ export const TEMPLATES: Template[] = [
       hills(ctx, w, h, h * 0.8, m * 0.05, 1.9, p.accents[1]!)
       hills(ctx, w, h, h * 0.87, m * 0.055, 4.1, p.accents[2]!)
       hills(ctx, w, h, h * 0.945, m * 0.05, 0.2, p.accents[3]!)
+      grain(ctx, w, h, 0.05)
+    },
+  },
+  {
+    id: 'retro',
+    name: 'Retro',
+    font: 'grotesk',
+    align: 'left',
+    inset: [0.1, 0.12, 0.12, 0.4],
+    palettes: [
+      {
+        name: 'Seventies',
+        bg: ['#f6e7c8'],
+        ink: '#3a1d14',
+        accents: ['#7b2d26', '#d1495b', '#ee964b', '#f4d35e'],
+      },
+      {
+        name: 'Lagoon',
+        bg: ['#e8f1e4'],
+        ink: '#12343b',
+        accents: ['#12343b', '#2c7a7b', '#6bbf9f', '#f2c14e'],
+      },
+      {
+        name: 'Midnight',
+        bg: ['#1c1630'],
+        ink: '#fdf0d5',
+        accents: ['#5e3aa8', '#c1447e', '#f2784b', '#f9c74f'],
+      },
+    ],
+    draw(ctx, w, h, p) {
+      const m = Math.min(w, h)
+      vertical(ctx, w, h, p.bg)
+      // Rainbow bands rising out of the bottom right corner.
+      const step = m * 0.075
+      p.accents.forEach((c, i) => disc(ctx, w - m * 0.2, h, step * (5.4 - i), c))
+      disc(ctx, w - m * 0.2, h, step * 1.4, p.bg[0]!)
+      grain(ctx, w, h, 0.07)
+    },
+  },
+  {
+    id: 'confetti',
+    name: 'Confetti',
+    font: 'inter',
+    align: 'center',
+    inset: [0.15, 0.2, 0.15, 0.2],
+    palettes: [
+      {
+        name: 'Party',
+        bg: ['#fffaf0'],
+        ink: '#1d1b2e',
+        accents: ['#ff5d5d', '#3d7dff', '#ffc233', '#22b8a4', '#9b5de5'],
+      },
+      {
+        name: 'Candy',
+        bg: ['#ffe3ec'],
+        ink: '#4a1030',
+        accents: ['#ff4d8d', '#ffffff', '#ffb03a', '#8a4fff', '#ff8fb8'],
+      },
+      {
+        name: 'Neon',
+        bg: ['#12121c'],
+        ink: '#ffffff',
+        accents: ['#00e5c3', '#ff4fa3', '#ffe14d', '#6a7dff', '#ff7a45'],
+      },
+    ],
+    draw(ctx, w, h, p) {
+      const m = Math.min(w, h)
+      vertical(ctx, w, h, p.bg)
+      const next = random(12)
+      const placed: [number, number][] = []
+      for (let tries = 0; tries < 1500 && placed.length < 90; tries++) {
+        const [x, y] = [next() * w, next() * h]
+        // Only around the edges, and never on top of each other.
+        const edge = Math.min(x, y, w - x, h - y)
+        if (edge > m * (0.02 + next() * 0.11)) continue
+        if (placed.some(([a, b]) => Math.hypot(a - x, b - y) < m * 0.058)) continue
+        placed.push([x, y])
+        const s = m * (0.012 + next() * 0.012)
+        const kind = Math.floor(next() * 4)
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(next() * Math.PI)
+        ctx.fillStyle = ctx.strokeStyle = p.accents[Math.floor(next() * p.accents.length)]!
+        ctx.lineWidth = s * 0.55
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        if (kind === 0) ctx.arc(0, 0, s * 0.7, 0, Math.PI * 2)
+        else if (kind === 1) ctx.rect(-s * 1.2, -s * 0.4, s * 2.4, s * 0.8)
+        else if (kind === 2) {
+          ctx.moveTo(0, -s)
+          ctx.lineTo(s, s * 0.8)
+          ctx.lineTo(-s, s * 0.8)
+        } else {
+          ctx.moveTo(-s * 1.5, 0)
+          ctx.bezierCurveTo(-s * 0.6, -s * 1.8, s * 0.6, s * 1.8, s * 1.5, 0)
+        }
+        if (kind === 3) ctx.stroke()
+        else ctx.fill()
+        ctx.restore()
+      }
+    },
+  },
+  {
+    id: 'waves',
+    name: 'Waves',
+    font: 'playfair',
+    align: 'center',
+    inset: [0.12, 0.12, 0.12, 0.34],
+    palettes: [
+      { name: 'Indigo', bg: ['#f5f0e3'], ink: '#1b2a4a', accents: ['#24407a', '#f5f0e3', '#d9533b'] },
+      { name: 'Jade', bg: ['#eef3e6'], ink: '#143a33', accents: ['#1f6f5f', '#eef3e6', '#e9a13b'] },
+      { name: 'Deep', bg: ['#0c1c33'], ink: '#f4ead5', accents: ['#c9a86a', '#0c1c33', '#e2654a'] },
+    ],
+    draw(ctx, w, h, p) {
+      const m = Math.min(w, h)
+      const [line, fill, sun] = p.accents as [string, string, string]
+      vertical(ctx, w, h, p.bg)
+      disc(ctx, w * 0.24, h * 0.75, m * 0.1, sun)
+      // Overlapping scales of concentric rings, drawn back to front.
+      const r = w / Math.round(w / (m * 0.17)) / 2
+      const top = h * 0.8
+      for (let row = 0; top + (row * r) / 2 - r < h; row++)
+        for (let x = row % 2 ? 0 : -r; x <= w + r; x += r * 2) {
+          for (const [i, k] of [1, 0.78, 0.54, 0.3].entries()) {
+            disc(ctx, x + r, top + (row * r) / 2, r * k, i % 2 ? fill : line)
+            disc(ctx, x + r, top + (row * r) / 2, r * k * 0.9, i % 2 ? line : fill)
+          }
+        }
+      grain(ctx, w, h, 0.05)
+    },
+  },
+  {
+    id: 'deco',
+    name: 'Deco',
+    font: 'playfair',
+    align: 'center',
+    inset: [0.15, 0.2, 0.15, 0.2],
+    palettes: [
+      { name: 'Emerald', bg: ['#07291f', '#0b3b2d'], ink: '#fbf3dc', accents: ['#d8b25c'] },
+      { name: 'Onyx', bg: ['#0e0e10', '#1b1b1f'], ink: '#fbf3dc', accents: ['#d8b25c'] },
+      { name: 'Burgundy', bg: ['#2f0914', '#4a1020'], ink: '#fdeee0', accents: ['#e3b27a'] },
+    ],
+    draw(ctx, w, h, p) {
+      const m = Math.min(w, h)
+      vertical(ctx, w, h, p.bg)
+      ctx.strokeStyle = p.accents[0]!
+      ctx.lineCap = 'butt'
+      const a = m * 0.045
+      ctx.lineWidth = m * 0.004
+      ctx.strokeRect(a, a, w - a * 2, h - a * 2)
+      // A sunburst fan at the top and bottom.
+      for (const [y, turn] of [
+        [a, 0],
+        [h - a, Math.PI],
+      ] as const) {
+        ctx.save()
+        ctx.translate(w / 2, y)
+        ctx.rotate(turn)
+        ctx.lineWidth = m * 0.0025
+        for (let i = 1; i < 16; i++) {
+          const t = (Math.PI * i) / 16
+          const [near, far] = [m * 0.045, m * (i % 2 ? 0.115 : 0.095)]
+          ctx.beginPath()
+          ctx.moveTo(Math.cos(t) * near, Math.sin(t) * near)
+          ctx.lineTo(Math.cos(t) * far, Math.sin(t) * far)
+          ctx.stroke()
+        }
+        for (const r of [0.034, 0.045]) {
+          ctx.beginPath()
+          ctx.arc(0, 0, m * r, 0, Math.PI)
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
+      // Stepped corners.
+      ctx.lineWidth = m * 0.0025
+      for (const [x, y, sx, sy] of [
+        [a, a, 1, 1],
+        [w - a, a, -1, 1],
+        [a, h - a, 1, -1],
+        [w - a, h - a, -1, -1],
+      ] as const)
+        for (const k of [0.03, 0.055, 0.08]) {
+          ctx.beginPath()
+          ctx.moveTo(x + sx * m * k, y)
+          ctx.lineTo(x + sx * m * k, y + sy * m * (0.11 - k))
+          ctx.lineTo(x, y + sy * m * (0.11 - k))
+          ctx.stroke()
+        }
       grain(ctx, w, h, 0.05)
     },
   },

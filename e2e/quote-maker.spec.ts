@@ -114,6 +114,11 @@ test('warns when a quote is too long, and works on a phone', async ({ page }) =>
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.waitForTimeout(300)
+  // The picture stays on screen while choosing a style further down.
+  await page.getByRole('button', { name: 'Deco' }).click()
+  await page.getByRole('group', { name: 'Shape (all pages)' }).scrollIntoViewIfNeeded()
+  await expect(preview(page)).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: 'screenshots/quote-maker-phone-scrolled.png' })
   await page.screenshot({ path: 'screenshots/quote-maker-phone.png', fullPage: true })
 })
 
@@ -150,4 +155,32 @@ test('a font that was used once works offline', async ({ page, context }) => {
   await page.reload()
   await expect(page.getByLabel('Quote', { exact: true })).toHaveValue('Offline')
   await expect.poll(loaded).toBe(true)
+})
+
+test('shares pictures to other apps, asking for a second tap if the first ran out', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { shared: string[][] }
+    w.shared = []
+    Object.assign(navigator, {
+      canShare: () => true,
+      share: ({ files }: { files: File[] }) => {
+        w.shared.push(files.map((f) => `${f.name} ${f.type}`))
+        return w.shared.length === 1
+          ? Promise.reject(new DOMException('Too late', 'NotAllowedError'))
+          : Promise.resolve()
+      },
+    })
+  })
+  await page.goto('/tools/quote-maker')
+  const quote = page.getByLabel('Quote', { exact: true })
+  await quote.fill('One')
+  await page.getByRole('button', { name: '+ Add page' }).click()
+  await quote.fill('Two')
+  await page.getByRole('button', { name: 'Share 2 pictures' }).click()
+  await expect(page.getByRole('status')).toContainText('Tap Share once more')
+  await page.getByRole('button', { name: 'Share 2 pictures' }).click()
+  const shared = () => page.evaluate(() => (window as unknown as { shared: string[][] }).shared)
+  await expect.poll(async () => (await shared()).length).toBe(2)
+  expect((await shared())[1]).toEqual(['01-one.png image/png', '02-two.png image/png'])
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
