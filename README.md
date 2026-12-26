@@ -2,6 +2,8 @@
 
 Every tool, one tab. A free, local-first utility web app: files are processed in the user's browser, so nothing is uploaded and there are no server costs.
 
+Live at **https://allume.allume.workers.dev**
+
 ## Getting started
 
 Needs Node 22+ (`.nvmrc` pins 26: run `nvm use`).
@@ -98,3 +100,14 @@ The video tools share the FFmpeg engine (`src/lib/ffmpeg.ts`), command builders 
 - **Offline caching** stores OpenFreeMap street-map tiles that were viewed recently. Esri satellite tiles are not
   stored, as their terms don't allow it.
 - **Hosting:** Cloudflare (free), configured in `wrangler.jsonc`: `npm run deploy` builds and uploads `dist/`. Deep links work through Cloudflare's single-page-app setting. Any other static host works too, as long as it serves `index.html` for unknown paths.
+
+## Deployment
+
+`.github/workflows/ci.yml` runs lint, unit tests and the build on every push to `main` and every pull request. Pushes to
+`main` that pass are then deployed to Cloudflare. It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (made from
+Cloudflare's "Edit Cloudflare Workers" template) and `CLOUDFLARE_ACCOUNT_ID`. The Playwright tests aren't part of CI: run
+them locally with `npx playwright test`.
+
+## Licence
+
+[MIT](LICENSE). Libraries, map data and exchange rates keep their own licences and terms.
