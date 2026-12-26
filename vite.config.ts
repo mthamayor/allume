@@ -52,11 +52,25 @@ export default defineConfig(({ mode }) => ({
         // The app itself (pages, code, fonts, icons) is saved for offline use on first visit.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // Except the HEIC decoder (~3 MB): most people never need it (Safari decodes HEIC itself).
+        // The sound encoder for quote videos (~1 MB), which only Firefox and a few others need.
         // And the quote maker's fonts: each is saved when it's first used.
-        globIgnores: ['**/heic-to-*.js', '**/{space-grotesk,playfair-display,lora,caveat,anton}-*.woff{,2}'],
+        globIgnores: [
+          '**/heic-to-*.js',
+          '**/mediabunny-aac-encoder-*.js',
+          '**/{space-grotesk,playfair-display,lora,caveat,anton}-*.woff{,2}',
+        ],
         navigateFallback: '/index.html',
         importScripts: ['/share-target.js'],
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => /\/assets\/mediabunny-aac-encoder-[\w-]+\.js$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'aac-encoder',
+              expiration: { maxEntries: 2 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
           {
             urlPattern: ({ url, sameOrigin }) =>
               sameOrigin &&

@@ -22,7 +22,11 @@ function drawPhoto(ctx: Ctx, w: number, h: number, photo: ImageBitmap, shade: nu
   grain(ctx, w, h, 0.04)
 }
 
-function drawWords(ctx: Ctx, w: number, h: number, page: QuotePage, placeholder: boolean) {
+/** How visible a line is, 0–1; it also rises into place as it appears. */
+export type Reveal = (line: number) => number
+
+/** Works out where a page's words go. Calling the returned `paint` draws them, as often as needed. */
+function layoutWords(ctx: Ctx, w: number, h: number, page: QuotePage, placeholder: boolean) {
   const template = getTemplate(page.template)
   const palette = template.palettes[page.palette] ?? template.palettes[0]!
   const m = Math.min(w, h)
@@ -34,11 +38,6 @@ function drawWords(ctx: Ctx, w: number, h: number, page: QuotePage, placeholder:
   const text = template.uppercase && !page.photo ? words.toLocaleUpperCase() : words
   const author = page.author.trim() ? `— ${page.author.trim()}` : ''
 
-  ctx.save()
-  ctx.textBaseline = 'alphabetic'
-  ctx.textAlign = page.align
-  ctx.direction = /[\u0590-\u08ff\ufb1d-\ufefc]/.test(words) ? 'rtl' : 'ltr'
-  ctx.fillStyle = page.photo ? '#ffffff' : palette.ink
   const x = page.align === 'center' ? box.x + box.w / 2 : box.x
 
   let authorSize = m * 0.042 * font.scale
@@ -61,16 +60,54 @@ function drawWords(ctx: Ctx, w: number, h: number, page: QuotePage, placeholder:
   })
   const line = size * font.lineHeight
   const y = box.y + Math.max(0, (box.h - lines.length * line - authorSpace) / 2)
-  ctx.font = fontCss(page.font, size)
-  if (!page.text.trim()) ctx.globalAlpha = 0.5
-  lines.forEach((s, i) => ctx.fillText(s, x, y + line * (i + 0.5) + size * 0.34))
-  if (author) {
-    ctx.globalAlpha = 0.85
-    ctx.font = fontCss(page.font, authorSize)
-    ctx.fillText(author, x, y + lines.length * line + authorSpace - authorSize * 0.3)
+  const paint = (ctx: Ctx, reveal: Reveal = () => 1) => {
+    ctx.save()
+    ctx.textBaseline = 'alphabetic'
+    ctx.textAlign = page.align
+    ctx.direction = /[\u0590-\u08ff\ufb1d-\ufefc]/.test(words) ? 'rtl' : 'ltr'
+    ctx.fillStyle = page.photo ? '#ffffff' : palette.ink
+    const write = (s: string, baseline: number, index: number, strength: number) => {
+      const shown = reveal(index)
+      if (shown <= 0) return
+      ctx.globalAlpha = strength * shown
+      ctx.fillText(s, x, baseline + (1 - shown) * m * 0.025)
+    }
+    ctx.font = fontCss(page.font, size)
+    lines.forEach((s, i) => write(s, y + line * (i + 0.5) + size * 0.34, i, page.text.trim() ? 1 : 0.5))
+    if (author) {
+      ctx.font = fontCss(page.font, authorSize)
+      write(author, y + lines.length * line + authorSpace - authorSize * 0.3, lines.length, 0.85)
+    }
+    ctx.restore()
   }
-  ctx.restore()
-  return fits
+  return { paint, fits, parts: lines.length + (author ? 1 : 0) }
+}
+
+/** A page ready to draw: its artwork, and its words as a separate layer. */
+async function preparePage(page: QuotePage, size: SizeId, placeholder: boolean) {
+  const { w, h } = SIZES[size]
+  const [photo] = await Promise.all([
+    page.photo ? bitmapOf(page.photo) : null,
+    loadFont(page.font, `${page.text}${page.text.toLocaleUpperCase()}${page.author}—${PLACEHOLDER}`),
+  ])
+  const drawArt = (ctx: Ctx) => {
+    if (photo) return drawPhoto(ctx, w, h, photo, page.shade)
+    const template = getTemplate(page.template)
+    template.draw(ctx, w, h, template.palettes[page.palette] ?? template.palettes[0]!)
+  }
+  return { w, h, drawArt, layout: (ctx: Ctx) => layoutWords(ctx, w, h, page, placeholder) }
+}
+
+/** A page in two layers for the video: a finished picture of the artwork, and words that can be drawn moving. */
+export async function pageLayers(page: QuotePage, size: SizeId) {
+  const { w, h, drawArt, layout } = await preparePage(page, size, false)
+  const art = document.createElement('canvas')
+  art.width = w
+  art.height = h
+  const ctx = art.getContext('2d')!
+  drawArt(ctx)
+  const { paint, parts } = layout(ctx)
+  return { art, paint, parts }
 }
 
 /**
@@ -82,11 +119,7 @@ export async function renderPage(
   size: SizeId,
   o: { width?: number; placeholder?: boolean; canvas?: HTMLCanvasElement; stale?: () => boolean } = {},
 ): Promise<{ canvas: HTMLCanvasElement; fits: boolean } | null> {
-  const { w, h } = SIZES[size]
-  const [photo] = await Promise.all([
-    page.photo ? bitmapOf(page.photo) : null,
-    loadFont(page.font, `${page.text}${page.text.toLocaleUpperCase()}${page.author}—${PLACEHOLDER}`),
-  ])
+  const { w, h, drawArt, layout } = await preparePage(page, size, o.placeholder ?? false)
   if (o.stale?.()) return null
   const canvas = o.canvas ?? document.createElement('canvas')
   const scale = (o.width ?? w) / w
@@ -94,12 +127,10 @@ export async function renderPage(
   canvas.height = Math.round(h * scale)
   const ctx = canvas.getContext('2d')!
   ctx.scale(scale, scale)
-  if (photo) drawPhoto(ctx, w, h, photo, page.shade)
-  else {
-    const template = getTemplate(page.template)
-    template.draw(ctx, w, h, template.palettes[page.palette] ?? template.palettes[0]!)
-  }
-  return { canvas, fits: drawWords(ctx, w, h, page, o.placeholder ?? false) }
+  drawArt(ctx)
+  const { paint, fits } = layout(ctx)
+  paint(ctx)
+  return { canvas, fits }
 }
 
 export type ImageFormat = 'png' | 'jpg'

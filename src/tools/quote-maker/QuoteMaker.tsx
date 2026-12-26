@@ -20,6 +20,8 @@ import {
   type TextSize,
 } from './quote'
 import { getTemplate, TEMPLATES } from './templates'
+import { canShareFiles, shareFiles } from './share'
+import { VideoPanel } from './VideoPanel'
 import { useSavedProject } from './useSavedProject'
 
 const SAMPLES = new Map(
@@ -28,11 +30,6 @@ const SAMPLES = new Map(
     { ...newPage({ template: t.id, font: t.font, align: t.align, textSize: 'large' }), text: 'Aa' },
   ]),
 )
-
-/** Whether this browser can pass pictures to other apps (phones mostly; also some computers). */
-const canShareFiles =
-  typeof navigator.share === 'function' &&
-  Boolean(navigator.canShare?.({ files: [new File(['x'], 'x.png', { type: 'image/png' })] }))
 
 /** Turn quotes into pictures: several pages, each with its own look, drawn entirely on the device. */
 export default function QuoteMaker() {
@@ -53,6 +50,7 @@ function Editor({
   missing: boolean
 }) {
   const [currentId, setCurrentId] = useState(project.pages[0]!.id)
+  const [output, setOutput] = useState<'pictures' | 'video'>(project.music ? 'video' : 'pictures')
   const [format, setFormat] = useState<ImageFormat>('png')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string | null>(null)
@@ -154,16 +152,9 @@ function Editor({
       const files =
         ready?.project === project && ready.format === format ? ready.files : await makePictures(filled)
       setReady(null)
-      try {
-        await navigator.share({ files })
-      } catch (e) {
-        const name = e instanceof DOMException ? e.name : ''
-        if (name === 'AbortError') return // closed the share menu
-        if (name !== 'NotAllowedError') {
-          console.error(e)
-          return setError('Sharing didn’t work here. Download the pictures instead.')
-        }
-        // Browsers only open the share menu soon after a tap, and making many pictures can take longer.
+      const result = await shareFiles(files)
+      if (result === 'failed') setError('Sharing didn’t work here. Download the pictures instead.')
+      if (result === 'tap-again') {
         setReady({ project, format, files })
         setDone('Your pictures are ready. Tap Share once more.')
       }
@@ -437,62 +428,77 @@ function Editor({
           </p>
         </div>
 
-        <div className="flex flex-col gap-3">
-          <FieldLabel id="quote-format">Save as</FieldLabel>
-          <div className="-mt-3 flex gap-2" role="group" aria-labelledby="quote-format">
-            <Pill selected={format === 'png'} onClick={() => setFormat('png')}>
-              PNG
+        <div>
+          <FieldLabel id="quote-output">Make</FieldLabel>
+          <div className="flex gap-2" role="group" aria-labelledby="quote-output">
+            <Pill selected={output === 'pictures'} onClick={() => setOutput('pictures')}>
+              Pictures
             </Pill>
-            <Pill selected={format === 'jpg'} onClick={() => setFormat('jpg')}>
-              JPG (smaller)
+            <Pill selected={output === 'video'} onClick={() => setOutput('video')}>
+              Video
             </Pill>
           </div>
-          <button
-            type="button"
-            disabled={busy || !filled.length}
-            onClick={() => void download(filled)}
-            className="min-h-14 rounded-full bg-image font-semibold text-ink disabled:opacity-50"
-          >
-            {busy
-              ? 'Making pictures…'
-              : filled.length > 1
-                ? `Download ${filled.length} pictures (zip)`
-                : 'Download picture'}
-          </button>
-          {canShareFiles && (
+        </div>
+        {output === 'video' ? (
+          <VideoPanel project={project} update={update} />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <FieldLabel id="quote-format">Save as</FieldLabel>
+            <div className="-mt-3 flex gap-2" role="group" aria-labelledby="quote-format">
+              <Pill selected={format === 'png'} onClick={() => setFormat('png')}>
+                PNG
+              </Pill>
+              <Pill selected={format === 'jpg'} onClick={() => setFormat('jpg')}>
+                JPG (smaller)
+              </Pill>
+            </div>
             <button
               type="button"
               disabled={busy || !filled.length}
-              onClick={() => void share()}
-              className={small}
+              onClick={() => void download(filled)}
+              className="min-h-14 rounded-full bg-image font-semibold text-ink disabled:opacity-50"
             >
-              {filled.length > 1 ? `Share ${filled.length} pictures` : 'Share picture'}
+              {busy
+                ? 'Making pictures…'
+                : filled.length > 1
+                  ? `Download ${filled.length} pictures (zip)`
+                  : 'Download picture'}
             </button>
-          )}
-          {filled.length > 1 && (
-            <button
-              type="button"
-              disabled={busy || !filled.includes(page)}
-              onClick={() => void download([page])}
-              className={small}
-            >
-              Download only this page
-            </button>
-          )}
-          {filled.length > 0 && filled.length < pages.length && (
-            <p className="text-[13px] text-muted">Blank pages are left out.</p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-image">
-              {error}
-            </p>
-          )}
-          {done && (
-            <p role="status" className="text-sm text-maps">
-              {done}
-            </p>
-          )}
-        </div>
+            {canShareFiles && (
+              <button
+                type="button"
+                disabled={busy || !filled.length}
+                onClick={() => void share()}
+                className={small}
+              >
+                {filled.length > 1 ? `Share ${filled.length} pictures` : 'Share picture'}
+              </button>
+            )}
+            {filled.length > 1 && (
+              <button
+                type="button"
+                disabled={busy || !filled.includes(page)}
+                onClick={() => void download([page])}
+                className={small}
+              >
+                Download only this page
+              </button>
+            )}
+            {filled.length > 0 && filled.length < pages.length && (
+              <p className="text-[13px] text-muted">Blank pages are left out.</p>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-image">
+                {error}
+              </p>
+            )}
+            {done && (
+              <p role="status" className="text-sm text-maps">
+                {done}
+              </p>
+            )}
+          </div>
+        )}
         <div className="mt-auto flex flex-col gap-2 text-[13px] text-muted">
           {filled.length > 0 && (
             <button

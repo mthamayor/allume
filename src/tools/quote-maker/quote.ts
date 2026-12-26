@@ -32,10 +32,39 @@ export interface QuotePage extends Look {
   shade: number
 }
 
+export type Change = 'fade' | 'slide' | 'cut'
+
+export interface VideoSettings {
+  /** How long each page shows, in seconds. */
+  seconds: number
+  /** How one page gives way to the next. */
+  change: Change
+  /** Bring the words in line by line. */
+  moving: boolean
+  /** Where in the song to begin, in seconds. */
+  musicStart: number
+  /** 0–1 */
+  volume: number
+}
+export const MIN_SECONDS = 2
+export const MAX_SECONDS = 15
+/** Longer videos could use up a phone's memory. */
+export const MAX_VIDEO_SECONDS = 180
+
 export interface QuoteProject {
   size: SizeId
   pages: QuotePage[]
+  video: VideoSettings
+  /** The user's own song for the video. */
+  music: File | null
 }
+
+export const newProject = (): QuoteProject => ({
+  size: '4:5',
+  pages: [newPage()],
+  video: { seconds: 5, change: 'fade', moving: true, musicStart: 0, volume: 0.8 },
+  music: null,
+})
 
 export const MAX_PAGES = 20
 
@@ -62,7 +91,7 @@ export const lookOf = ({ template, palette, font, textSize, align }: QuotePage):
 })
 
 /** Pages worth exporting: ones with words or a picture on them. */
-export const filledPages = (p: QuoteProject) => p.pages.filter((x) => x.text.trim() || x.photo)
+export const filledPages = (p: Pick<QuoteProject, 'pages'>) => p.pages.filter((x) => x.text.trim() || x.photo)
 
 export function moveItem<T>(list: T[], from: number, to: number): T[] {
   if (to < 0 || to >= list.length) return list

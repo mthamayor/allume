@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { addHistory, getHistory, updateHistory } from '../../lib/history'
+import { clearHandOff, peekHandOff } from '../../lib/handoff'
+import { addHistory, getHistory, updateHistory, type HistoryEntry } from '../../lib/history'
 import { renderPage } from './draw'
-import { filledPages, newPage, type QuoteProject } from './quote'
+import { filledPages, newProject, type QuoteProject } from './quote'
 
 const TOOL_ID = 'quote-maker'
 const SAVE_AFTER_MS = 700
 
-const blank = (): QuoteProject => ({ size: '4:5', pages: [newPage()] })
+/** The song is kept as the entry's file, so it counts towards history's storage limit. */
+const read = (e: HistoryEntry): QuoteProject => ({
+  ...newProject(), // projects saved by older versions lack newer settings
+  ...(e.data as Partial<QuoteProject>),
+  music: e.file ? new File([e.file], e.fileName ?? 'music', { type: e.file.type }) : null,
+})
 
 /**
  * The project being edited, saved to this browser's history shortly after each change. The saved copy's id is
@@ -16,7 +22,10 @@ const blank = (): QuoteProject => ({ size: '4:5', pages: [newPage()] })
 export function useSavedProject() {
   const [params, setParams] = useSearchParams()
   const historyId = params.get('history')
-  const [project, setProject] = useState<QuoteProject | null>(() => (historyId ? null : blank()))
+  const [project, setProject] = useState<QuoteProject | null>(() =>
+    historyId ? null : { ...newProject(), music: peekHandOff(TOOL_ID) },
+  )
+  useEffect(() => clearHandOff(TOOL_ID), [])
   const [missing, setMissing] = useState(false)
   /** The history entry this project is saved as. */
   const savedId = useRef<string | null>(null)
@@ -39,11 +48,11 @@ export function useSavedProject() {
       savedId.current = found ? historyId : null
       unsaved.current = null
       setMissing(!found)
-      setProject(found ?? blank())
+      setProject(found ?? newProject())
       if (!found) setAddress.current(null)
     }
     getHistory(historyId).then(
-      (e) => open(e?.toolId === TOOL_ID ? (e.data as QuoteProject | undefined) : undefined),
+      (e) => open(e?.toolId === TOOL_ID && e.data ? read(e) : undefined),
       () => open(undefined),
     )
     return () => {
@@ -66,7 +75,9 @@ export function useSavedProject() {
           title: first.text.trim().replace(/\s+/g, ' ').slice(0, 60) || 'Quote',
           detail: `${p.pages.length} page${p.pages.length === 1 ? '' : 's'} · ${p.size}`,
           thumb,
-          data: p,
+          data: { ...p, music: null },
+          file: p.music ?? undefined,
+          fileName: p.music?.name,
         }
         if (savedId.current && (await updateHistory(savedId.current, entry))) return
         savedId.current = await addHistory(entry)
@@ -102,7 +113,7 @@ export function useSavedProject() {
     queue.current = queue.current.then(() => {
       savedId.current = null
       setAddress.current(null)
-      setProject(blank())
+      setProject(newProject())
     })
   }
   return { project, change, startNew, missing }
