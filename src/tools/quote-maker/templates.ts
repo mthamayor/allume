@@ -1,7 +1,10 @@
 /** Page artwork, all drawn in code: nothing to download or license, and sharp at any size. */
 import type { FontId } from './fonts'
+import type { Motion } from './quote'
+import type { SceneId } from './scenes'
 
 export type TemplateId =
+  | SceneId
   | 'aurora'
   | 'dusk'
   | 'paper'
@@ -29,10 +32,17 @@ export interface Template {
   font: FontId
   align: 'center' | 'left'
   uppercase?: boolean
+  /** How the words arrive, unless the user picks another way. */
+  motion?: Motion
+  /** A moving scene (Living styles). */
+  scene?: SceneId
+  /** Darkness of a soft shadow behind the words, 0–1, where the background is busy. */
+  shadow?: number
   /** Where the words go, as shares of the page: left, top, right, bottom margins. */
   inset: [number, number, number, number]
   palettes: Palette[]
-  draw: (ctx: Ctx, w: number, h: number, p: Palette) => void
+  /** The artwork, for Simple styles. */
+  draw?: (ctx: Ctx, w: number, h: number, p: Palette) => void
 }
 
 export type Ctx = CanvasRenderingContext2D
@@ -53,7 +63,7 @@ const alpha = (hex: string, a: number) =>
     .toString(16)
     .padStart(2, '0')
 
-function vertical(ctx: Ctx, w: number, h: number, colours: string[]) {
+export function vertical(ctx: Ctx, w: number, h: number, colours: string[]) {
   const g = ctx.createLinearGradient(0, 0, 0, h)
   colours.forEach((c, i) => g.addColorStop(colours.length > 1 ? i / (colours.length - 1) : 0, c))
   ctx.fillStyle = g
@@ -131,7 +141,160 @@ function hills(ctx: Ctx, w: number, h: number, base: number, height: number, pha
   ctx.fill()
 }
 
-export const TEMPLATES: Template[] = [
+/** Living styles: moving scenes, each with a way for the words to arrive that suits it. */
+const LIVING: Template[] = [
+  {
+    id: 'silk',
+    name: 'Silk',
+    font: 'playfair',
+    align: 'center',
+    motion: 'settle',
+    scene: 'silk',
+    shadow: 0.45,
+    inset: [0.1, 0.12, 0.1, 0.12],
+    palettes: [
+      { name: 'Crimson', bg: ['#2b030f', '#b80f2b'], ink: '#fff6ee', accents: ['#fa5c3d', '#ffb899'] },
+      { name: 'Emerald', bg: ['#03211a', '#0b6b4f'], ink: '#fbfff4', accents: ['#3fc08a', '#c8ffe0'] },
+      { name: 'Sapphire', bg: ['#070b2b', '#2338a0'], ink: '#f6f7ff', accents: ['#6a8cff', '#d0dcff'] },
+    ],
+  },
+  {
+    id: 'rain',
+    name: 'Rainy window',
+    font: 'grotesk',
+    align: 'center',
+    motion: 'letters',
+    scene: 'rain',
+    shadow: 0.6,
+    inset: [0.11, 0.12, 0.11, 0.12],
+    palettes: [
+      {
+        name: 'City',
+        bg: ['#0d1226', '#292145'],
+        ink: '#ffffff',
+        accents: ['#59211f', '#ff9e40', '#ff4547', '#59b3ff'],
+      },
+      {
+        name: 'Blue hour',
+        bg: ['#0a1a2e', '#173a5c'],
+        ink: '#ffffff',
+        accents: ['#1f4d66', '#ffd28a', '#7fd4ff', '#ff8f6b'],
+      },
+      {
+        name: 'Neon',
+        bg: ['#120a26', '#2b1148'],
+        ink: '#ffffff',
+        accents: ['#5a1560', '#ff4fc3', '#39e0ff', '#8a6bff'],
+      },
+    ],
+  },
+  {
+    id: 'fireflies',
+    name: 'Fireflies',
+    font: 'playfair',
+    align: 'center',
+    motion: 'glow',
+    scene: 'fireflies',
+    shadow: 0.35,
+    inset: [0.12, 0.25, 0.12, 0.33],
+    palettes: [
+      {
+        name: 'Meadow',
+        bg: ['#12454d', '#030b1f'],
+        ink: '#fffbe2',
+        accents: ['#ffdb52', '#336b66', '#faf5d6'],
+      },
+      {
+        name: 'Violet',
+        bg: ['#3a2560', '#0d0722'],
+        ink: '#fff4e6',
+        accents: ['#ffd166', '#6b4a94', '#ffe9d6'],
+      },
+      {
+        name: 'Blue',
+        bg: ['#17406b', '#030a1f'],
+        ink: '#f3fbff',
+        accents: ['#9dffcb', '#3a6ea0', '#f2f7ff'],
+      },
+    ],
+  },
+  {
+    id: 'sea',
+    name: 'Golden sea',
+    font: 'playfair',
+    align: 'center',
+    motion: 'rise',
+    scene: 'sea',
+    shadow: 0.5,
+    inset: [0.1, 0.09, 0.1, 0.5],
+    palettes: [
+      {
+        name: 'Sunset',
+        bg: ['#bf3d50', '#5c2b6b'],
+        ink: '#fff8ec',
+        accents: ['#ffa85c', '#fff2c2', '#21143d'],
+      },
+      {
+        name: 'Dawn',
+        bg: ['#8f5480', '#3f4f8f'],
+        ink: '#fffaf0',
+        accents: ['#ffc4a3', '#fff6e0', '#1c2a52'],
+      },
+      {
+        name: 'Moonlit',
+        bg: ['#1f4a73', '#0a1838'],
+        ink: '#f6fbff',
+        accents: ['#7fb4cf', '#f4fbff', '#061024'],
+      },
+    ],
+  },
+  {
+    id: 'ink',
+    name: 'Ink in water',
+    font: 'caveat',
+    align: 'center',
+    motion: 'write',
+    scene: 'ink',
+    inset: [0.13, 0.2, 0.13, 0.2],
+    palettes: [
+      {
+        name: 'Indigo',
+        bg: ['#f6f2ec'],
+        ink: '#14183a',
+        accents: ['#1a6b99', '#08174d', '#db3352', '#fa9e4d'],
+      },
+      {
+        name: 'Garden',
+        bg: ['#f4f4ea'],
+        ink: '#0f2a26',
+        accents: ['#2f9e7a', '#0b3f3a', '#e0a526', '#c8d64a'],
+      },
+      {
+        name: 'Berry',
+        bg: ['#fbf1f2'],
+        ink: '#350a35',
+        accents: ['#c2457f', '#4a0f4f', '#f0703c', '#f6b84a'],
+      },
+    ],
+  },
+  {
+    id: 'adire',
+    name: 'Adire',
+    font: 'anton',
+    align: 'center',
+    uppercase: true,
+    motion: 'stamp',
+    scene: 'adire',
+    inset: [0.1, 0.2, 0.1, 0.2],
+    palettes: [
+      { name: 'Indigo', bg: ['#090d33', '#172970'], ink: '#ffffff', accents: ['#ccdef2'] },
+      { name: 'Kola', bg: ['#2a1206', '#6b3412'], ink: '#fff6e6', accents: ['#f3dcb8'] },
+      { name: 'Forest', bg: ['#04211a', '#0f5a44'], ink: '#fbfff0', accents: ['#e6f2d0'] },
+    ],
+  },
+]
+
+const SIMPLE: Template[] = [
   {
     id: 'aurora',
     name: 'Aurora',
@@ -379,6 +542,7 @@ export const TEMPLATES: Template[] = [
     font: 'anton',
     align: 'left',
     uppercase: true,
+    motion: 'stamp',
     inset: [0.09, 0.16, 0.09, 0.12],
     palettes: [
       { name: 'Marigold', bg: ['#f7b526'], ink: '#17130a', accents: ['#17130a'] },
@@ -623,5 +787,7 @@ export const TEMPLATES: Template[] = [
     },
   },
 ]
+
+export const TEMPLATES = [...LIVING, ...SIMPLE]
 
 export const getTemplate = (id: TemplateId) => TEMPLATES.find((t) => t.id === id) ?? TEMPLATES[0]!

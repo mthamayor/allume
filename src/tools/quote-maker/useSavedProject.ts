@@ -3,17 +3,14 @@ import { useSearchParams } from 'react-router'
 import { clearHandOff, peekHandOff } from '../../lib/handoff'
 import { addHistory, getHistory, updateHistory, type HistoryEntry } from '../../lib/history'
 import { renderPage } from './draw'
-import { filledPages, newProject, type QuoteProject } from './quote'
+import { filledPages, newProject, restoreProject, type QuoteProject } from './quote'
 
 const TOOL_ID = 'quote-maker'
 const SAVE_AFTER_MS = 700
 
 /** The song is kept as the entry's file, so it counts towards history's storage limit. */
-const read = (e: HistoryEntry): QuoteProject => ({
-  ...newProject(), // projects saved by older versions lack newer settings
-  ...(e.data as Partial<QuoteProject>),
-  music: e.file ? new File([e.file], e.fileName ?? 'music', { type: e.file.type }) : null,
-})
+const read = (e: HistoryEntry) =>
+  restoreProject(e.data, e.file ? new File([e.file], e.fileName ?? 'music', { type: e.file.type }) : null)
 
 /**
  * The project being edited, saved to this browser's history shortly after each change. The saved copy's id is

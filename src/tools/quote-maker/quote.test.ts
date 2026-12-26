@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileBase, filledPages, fitText, moveItem, newPage, wrap } from './quote'
+import { fileBase, filledPages, fitText, moveItem, newPage, restoreProject, wrap } from './quote'
 import { TEMPLATES } from './templates'
 
 /** Every letter is half as wide as the font size. */
@@ -52,6 +52,20 @@ describe('pages', () => {
   it('leaves out blank pages', () => {
     const pages = [newPage(), { ...newPage(), text: 'Hi' }, { ...newPage(), text: '  ' }]
     expect(filledPages({ pages })).toEqual([pages[1]])
+  })
+  it('opens projects saved before newer settings existed', () => {
+    const oldPage: Partial<ReturnType<typeof newPage>> = { ...newPage({ template: 'dusk' }), text: 'Hi' }
+    delete oldPage.motion
+    const first = restoreProject({ size: '1:1', pages: [oldPage] }, null)
+    expect(first.pages[0]).toMatchObject({ template: 'dusk', text: 'Hi', motion: 'lines' })
+    expect(first.video.seconds).toBe(5)
+    const second = restoreProject(
+      { size: '1:1', pages: [oldPage], video: { seconds: 3, moving: false } },
+      null,
+    )
+    expect(second.pages[0]!.motion).toBe('none')
+    expect(second.video).toMatchObject({ seconds: 3, startFull: false })
+    expect(second.video).not.toHaveProperty('moving')
   })
   it('names files after the quote', () => {
     expect(fileBase('Be yourself; everyone else is taken')).toBe('be-yourself-everyone-else')

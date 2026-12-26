@@ -1,6 +1,7 @@
 /** The quote maker's project model and text layout. No drawing here, so it can be tested without a canvas. */
 import type { FontId } from './fonts'
 import type { TemplateId } from './templates'
+import { graphemes } from './words'
 
 export type SizeId = '1:1' | '4:5' | '9:16' | '16:9'
 export const SIZES: Record<SizeId, { w: number; h: number; label: string }> = {
@@ -14,12 +15,26 @@ export type TextSize = 'small' | 'medium' | 'large'
 /** The biggest letters each choice allows, as a share of the page's shorter side. Long quotes shrink to fit. */
 export const TEXT_SIZES: Record<TextSize, number> = { small: 0.07, medium: 0.1, large: 0.14 }
 
+/** How the words arrive, in videos and the preview. */
+export type Motion = 'settle' | 'letters' | 'glow' | 'rise' | 'write' | 'stamp' | 'lines' | 'none'
+export const MOTIONS: { id: Motion; label: string }[] = [
+  { id: 'settle', label: 'Settle' },
+  { id: 'letters', label: 'Surface' },
+  { id: 'glow', label: 'Glow' },
+  { id: 'rise', label: 'Rise' },
+  { id: 'write', label: 'Write' },
+  { id: 'stamp', label: 'Stamp' },
+  { id: 'lines', label: 'Float' },
+  { id: 'none', label: 'Still' },
+]
+
 export interface Look {
   template: TemplateId
   palette: number
   font: FontId
   textSize: TextSize
   align: 'center' | 'left'
+  motion: Motion
 }
 
 export interface QuotePage extends Look {
@@ -39,8 +54,8 @@ export interface VideoSettings {
   seconds: number
   /** How one page gives way to the next. */
   change: Change
-  /** Bring the words in line by line. */
-  moving: boolean
+  /** Show the first page's words from the start: apps often use a video's first frame as its cover picture. */
+  startFull: boolean
   /** Where in the song to begin, in seconds. */
   musicStart: number
   /** 0–1 */
@@ -62,18 +77,34 @@ export interface QuoteProject {
 export const newProject = (): QuoteProject => ({
   size: '4:5',
   pages: [newPage()],
-  video: { seconds: 5, change: 'fade', moving: true, musicStart: 0, volume: 0.8 },
+  video: { seconds: 5, change: 'fade', startFull: false, musicStart: 0, volume: 0.8 },
   music: null,
 })
+
+/** A saved project, with anything that older versions of Allume didn't have filled in. */
+export function restoreProject(saved: unknown, music: File | null): QuoteProject {
+  const base = newProject()
+  const old = saved as Partial<QuoteProject> & { video?: { moving?: boolean } }
+  const motion: Motion = old.video?.moving === false ? 'none' : 'lines'
+  const video = { ...base.video, ...old.video }
+  delete (video as { moving?: boolean }).moving
+  return {
+    size: old.size ?? base.size,
+    pages: old.pages?.length ? old.pages.map((p) => ({ ...p, motion: p.motion ?? motion })) : base.pages,
+    video,
+    music,
+  }
+}
 
 export const MAX_PAGES = 20
 
 export const newPage = (look?: Partial<Look>): QuotePage => ({
-  template: 'aurora',
+  template: 'silk',
   palette: 0,
-  font: 'grotesk',
+  font: 'playfair',
   textSize: 'medium',
   align: 'center',
+  motion: 'settle',
   ...look,
   id: crypto.randomUUID(),
   text: '',
@@ -82,12 +113,13 @@ export const newPage = (look?: Partial<Look>): QuotePage => ({
   shade: 0.45,
 })
 
-export const lookOf = ({ template, palette, font, textSize, align }: QuotePage): Look => ({
+export const lookOf = ({ template, palette, font, textSize, align, motion }: QuotePage): Look => ({
   template,
   palette,
   font,
   textSize,
   align,
+  motion,
 })
 
 /** Pages worth exporting: ones with words or a picture on them. */
@@ -136,12 +168,6 @@ export function wrap(text: string, width: number, measure: Measure): string[] {
   }
   return lines
 }
-
-/** Letters as people see them, so an accent or emoji is never split from its base. */
-const graphemes = (s: string) =>
-  typeof Intl !== 'undefined' && 'Segmenter' in Intl
-    ? [...new Intl.Segmenter().segment(s)].map((x) => x.segment)
-    : [...s]
 
 const splitsWords = (text: string, width: number, measure: Measure) =>
   text.split(/\s+/).some((w) => measure(w) > width)
