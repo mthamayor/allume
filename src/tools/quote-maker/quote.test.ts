@@ -51,7 +51,7 @@ describe('pages', () => {
   })
   it('leaves out blank pages', () => {
     const pages = [newPage(), { ...newPage(), text: 'Hi' }, { ...newPage(), text: '  ' }]
-    expect(filledPages({ size: '1:1', pages })).toEqual([pages[1]])
+    expect(filledPages({ pages })).toEqual([pages[1]])
   })
   it('names files after the quote', () => {
     expect(fileBase('Be yourself; everyone else is taken')).toBe('be-yourself-everyone-else')

@@ -30,6 +30,7 @@ describe('handoff', () => {
       'pdf-merge',
       'pdf-split',
     ])
+    expect(toolsAccepting(file('song.mp3', 'audio/mpeg')).map((t) => t.id)).toEqual(['quote-maker'])
     expect(toolsAccepting(file('notes.txt', 'text/plain'))).toEqual([])
   })
   it('delivers a file once, to the right tool', () => {
