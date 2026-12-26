@@ -13,10 +13,10 @@ import {
   Quality,
   WebMOutputFormat,
 } from 'mediabunny'
-import { pageLayers } from './draw'
+import { pageLayers, type PageLayers, type WordsAt } from './draw'
 import { mixMusic } from './music'
 import { fileBase, filledPages, SIZES, type QuoteProject } from './quote'
-import { FPS, lineShown, moment } from './timing'
+import { FPS, moment, wordBudget, wordTime } from './timing'
 
 /** A problem worth explaining in the message itself. */
 class VideoError extends Error {
@@ -71,16 +71,36 @@ export async function makeVideo(
   canvas.height = h
   const ctx = canvas.getContext('2d', { alpha: false })!
 
-  type Layers = Awaited<ReturnType<typeof pageLayers>>
-  let before: Layers | null = null
-  let now: Layers | null = null
+  let before: PageLayers | null = null
+  let now: PageLayers | null = null
+  const budget = wordBudget(v.seconds)
 
-  /** One page's artwork (photos drift slowly closer) and words. */
-  const drawPage = (layers: Layers, index: number, into: number, strength: number) => {
+  /**
+   * One page: its artwork and words. Scenes run on the video's own clock, so two pages in the same style share
+   * one unbroken scene; photos drift slowly closer.
+   */
+  const drawPage = (
+    layers: PageLayers,
+    index: number,
+    into: number,
+    time: number,
+    strength: number,
+    words: WordsAt,
+  ) => {
     const zoom = pages[index]!.photo ? 1 + 0.05 * (into / (v.seconds + 1)) : 1
+    ctx.save()
+    // Keeps a zoomed picture inside its own page while two slide side by side.
+    ctx.beginPath()
+    ctx.rect(0, 0, w, h)
+    ctx.clip()
     ctx.globalAlpha = strength
-    ctx.drawImage(layers.art, (w - w * zoom) / 2, (h - h * zoom) / 2, w * zoom, h * zoom)
-    ctx.globalAlpha = 1
+    if (zoom !== 1) {
+      ctx.translate((w - w * zoom) / 2, (h - h * zoom) / 2)
+      ctx.scale(zoom, zoom)
+    }
+    layers.drawArt(ctx, time)
+    ctx.restore()
+    layers.paint(ctx, words)
   }
 
   const output = new Output({ format: target.format, target: new BufferTarget() })
@@ -99,34 +119,35 @@ export async function makeVideo(
       if (index !== shown) {
         // Only two pages are kept at a time: each is a full-size picture in memory.
         before = now
-        now = await pageLayers(pages[index]!, size)
+        now = await pageLayers(pages[index]!, size, { keep: true })
         shown = index
         settled = false
       }
       // Once a page stops moving, its frames are all the same: no need to draw them again.
       if (!settled) {
-        const words = (i: number) => lineShown(i, index, into, v)
+        const time = f / FPS
+        const words = { t: wordTime(index, into, v), budget }
         if (change < 1 && before) {
           const earlier = into + v.seconds
+          const full = { t: Infinity, budget }
           if (v.change === 'slide') {
             ctx.save()
             ctx.translate(-w * change, 0)
-            drawClipped(() => drawPage(before!, index - 1, earlier, 1))
-            before.paint(ctx)
+            drawPage(before, index - 1, earlier, time, 1, full)
             ctx.translate(w, 0)
-            drawClipped(() => drawPage(now!, index, into, 1))
-            now!.paint(ctx, words)
+            drawPage(now!, index, into, time, 1, words)
             ctx.restore()
           } else {
-            drawPage(before, index - 1, earlier, 1)
-            before.paint(ctx, () => 1 - change)
-            drawPage(now!, index, into, change)
-            now!.paint(ctx, (i) => Math.min(change, words(i)))
+            // The old words clear quickly, so the two quotes never sit on top of each other.
+            drawPage(before, index - 1, earlier, time, 1, {
+              ...full,
+              strength: Math.max(0, 1 - change * 1.6),
+            })
+            drawPage(now!, index, into, time, change, { ...words, strength: change })
           }
         } else {
-          drawPage(now!, index, into, 1)
-          now!.paint(ctx, words)
-          settled = !pages[index]!.photo && words(now!.parts) >= 1
+          drawPage(now!, index, into, time, 1, words)
+          settled = !now!.isScene && !pages[index]!.photo && words.t >= now!.still(budget)
         }
       }
       await frames.add(f / FPS, 1 / FPS)
@@ -138,16 +159,6 @@ export async function makeVideo(
     }
     frames.close()
   }
-  /** Keeps a zoomed picture inside its own page while two slide side by side. */
-  const drawClipped = (draw: () => void) => {
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(0, 0, w, h)
-    ctx.clip()
-    draw()
-    ctx.restore()
-  }
-
   try {
     await output.start()
     await Promise.all([drawFrames(), audio && sound ? audio.add(sound).then(() => audio.close()) : null])

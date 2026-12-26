@@ -5,12 +5,14 @@ import { FieldLabel, inputClass, Pill, SidePanel } from '../../components/ui'
 import { downloadBlob, formatBytes } from '../../lib/format'
 import { exportPage, preparePhoto, type ImageFormat } from './draw'
 import { FONTS, type FontId } from './fonts'
+import { LivePreview } from './LivePreview'
 import { PageCanvas } from './PageCanvas'
 import {
   fileBase,
   filledPages,
   lookOf,
   MAX_PAGES,
+  MOTIONS,
   moveItem,
   newPage,
   SIZES,
@@ -30,6 +32,11 @@ const SAMPLES = new Map(
     { ...newPage({ template: t.id, font: t.font, align: t.align, textSize: 'large' }), text: 'Aa' },
   ]),
 )
+
+const STYLE_GROUPS = [
+  { name: 'Living', note: 'move in the preview and in videos', templates: TEMPLATES.filter((t) => t.scene) },
+  { name: 'Simple', note: 'still artwork', templates: TEMPLATES.filter((t) => !t.scene) },
+]
 
 /** Turn quotes into pictures: several pages, each with its own look, drawn entirely on the device. */
 export default function QuoteMaker() {
@@ -51,6 +58,9 @@ function Editor({
 }) {
   const [currentId, setCurrentId] = useState(project.pages[0]!.id)
   const [output, setOutput] = useState<'pictures' | 'video'>(project.music ? 'video' : 'pictures')
+  const [making, setMaking] = useState(false)
+  /** Goes up each time the words should arrive again in the preview. */
+  const [replay, setReplay] = useState(0)
   const [format, setFormat] = useState<ImageFormat>('png')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string | null>(null)
@@ -173,13 +183,14 @@ function Editor({
         )}
         {/* On phones the picture stays in view while the settings scroll underneath. */}
         <div className="flex min-h-0 justify-center max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-ink max-lg:px-4 max-lg:py-3">
-          <PageCanvas
+          <LivePreview
             page={page}
             size={size}
-            width={SIZES[size].w}
+            seconds={project.video.seconds}
+            replay={replay}
+            hold={making}
             onFits={setFits}
             label={`Page ${index + 1}: ${page.text.trim() || 'empty'}`}
-            className="max-h-[38svh] max-w-full rounded-2xl lg:max-h-[62vh]"
           />
         </div>
         {!fits && (
@@ -243,7 +254,10 @@ function Editor({
                 type="button"
                 aria-label={`Page ${i + 1}`}
                 aria-current={p.id === page.id ? 'true' : undefined}
-                onClick={() => setCurrentId(p.id)}
+                onClick={() => {
+                  setCurrentId(p.id)
+                  setReplay((n) => n + 1)
+                }}
                 className={`block overflow-hidden rounded-xl border-2 ${p.id === page.id ? 'border-image' : 'border-transparent hover:border-edge-strong'}`}
               >
                 <PageCanvas page={p} size={size} width={240} className="h-24" />
@@ -287,29 +301,46 @@ function Editor({
 
         <div>
           <FieldLabel id="quote-style">Style</FieldLabel>
-          <div className="grid grid-cols-4 gap-2" role="group" aria-labelledby="quote-style">
-            {TEMPLATES.map((t) => {
-              const selected = !page.photo && t.id === page.template
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() =>
-                    edit({ template: t.id, palette: 0, font: t.font, align: t.align, photo: null })
-                  }
-                  className="flex flex-col gap-1 text-[12px] font-medium"
-                >
-                  <PageCanvas
-                    page={SAMPLES.get(t.id)!}
-                    size="1:1"
-                    width={160}
-                    className={`w-full rounded-xl border-2 ${selected ? 'border-image' : 'border-transparent'}`}
-                  />
-                  {t.name}
-                </button>
-              )
-            })}
+          <div className="flex flex-col gap-4" role="group" aria-labelledby="quote-style">
+            {STYLE_GROUPS.map(({ name, note, templates }) => (
+              <div key={name}>
+                <p className="mb-2 text-[13px] text-muted">
+                  <span className="font-semibold text-paper">{name}</span> {note}
+                </p>
+                <div className="grid grid-cols-4 gap-2 max-lg:grid-cols-3 max-lg:sm:grid-cols-6">
+                  {templates.map((t) => {
+                    const selected = !page.photo && t.id === page.template
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          edit({
+                            template: t.id,
+                            palette: 0,
+                            font: t.font,
+                            align: t.align,
+                            motion: t.motion ?? 'lines',
+                            photo: null,
+                          })
+                          setReplay((n) => n + 1)
+                        }}
+                        className="flex flex-col gap-1 text-[12px] font-medium"
+                      >
+                        <PageCanvas
+                          page={SAMPLES.get(t.id)!}
+                          size="1:1"
+                          width={160}
+                          className={`w-full rounded-xl border-2 ${selected ? 'border-image' : 'border-transparent'}`}
+                        />
+                        {t.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -404,6 +435,24 @@ function Editor({
             </Pill>
           </div>
         </div>
+        <div>
+          <FieldLabel id="quote-motion">How the words arrive (in videos)</FieldLabel>
+          <div className="grid grid-cols-4 gap-2" role="group" aria-labelledby="quote-motion">
+            {MOTIONS.map((m) => (
+              <Pill
+                key={m.id}
+                compact
+                selected={page.motion === m.id}
+                onClick={() => {
+                  edit({ motion: m.id })
+                  setReplay((n) => n + 1)
+                }}
+              >
+                {m.label}
+              </Pill>
+            ))}
+          </div>
+        </div>
         {pages.length > 1 && (
           <button
             type="button"
@@ -440,7 +489,7 @@ function Editor({
           </div>
         </div>
         {output === 'video' ? (
-          <VideoPanel project={project} update={update} />
+          <VideoPanel project={project} update={update} onBusy={setMaking} />
         ) : (
           <div className="flex flex-col gap-3">
             <FieldLabel id="quote-format">Save as</FieldLabel>

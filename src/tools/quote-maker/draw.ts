@@ -1,7 +1,10 @@
 /** Draws one page. The on-screen preview and the exported picture both use this, so they always match. */
 import { fontCss, FONTS, loadFont } from './fonts'
 import { fitText, SIZES, TEXT_SIZES, type QuotePage, type SizeId } from './quote'
-import { getTemplate, grain, type Ctx } from './templates'
+import { drawScene, STILL } from './scenes'
+import { getTemplate, grain, vertical, type Ctx } from './templates'
+import { ease, schedule } from './timing'
+import { drawPieces, isRtl, makePieces } from './words'
 
 export const PLACEHOLDER = 'Your quote goes here'
 
@@ -21,9 +24,6 @@ function drawPhoto(ctx: Ctx, w: number, h: number, photo: ImageBitmap, shade: nu
   ctx.fillRect(0, 0, w, h)
   grain(ctx, w, h, 0.04)
 }
-
-/** How visible a line is, 0–1; it also rises into place as it appears. */
-export type Reveal = (line: number) => number
 
 /** Works out where a page's words go. Calling the returned `paint` draws them, as often as needed. */
 function layoutWords(ctx: Ctx, w: number, h: number, page: QuotePage, placeholder: boolean) {
@@ -60,55 +60,107 @@ function layoutWords(ctx: Ctx, w: number, h: number, page: QuotePage, placeholde
   })
   const line = size * font.lineHeight
   const y = box.y + Math.max(0, (box.h - lines.length * line - authorSpace) / 2)
-  const paint = (ctx: Ctx, reveal: Reveal = () => 1) => {
+  const rtl = isRtl(words)
+  ctx.font = fontCss(page.font, size)
+  ctx.direction = rtl ? 'rtl' : 'ltr'
+  const pieces = makePieces(ctx, lines, page.motion, {
+    x,
+    align: page.align,
+    baseline: (i) => y + line * (i + 0.5) + size * 0.34,
+  })
+  const shadow = page.photo ? 0.4 : (template.shadow ?? 0)
+
+  const paint = (ctx: Ctx, { t, budget, strength = 1 }: WordsAt = COMPLETE) => {
     ctx.save()
     ctx.textBaseline = 'alphabetic'
-    ctx.textAlign = page.align
-    ctx.direction = /[\u0590-\u08ff\ufb1d-\ufefc]/.test(words) ? 'rtl' : 'ltr'
+    ctx.direction = rtl ? 'rtl' : 'ltr'
     ctx.fillStyle = page.photo ? '#ffffff' : palette.ink
-    const write = (s: string, baseline: number, index: number, strength: number) => {
-      const shown = reveal(index)
-      if (shown <= 0) return
-      ctx.globalAlpha = strength * shown
-      ctx.fillText(s, x, baseline + (1 - shown) * m * 0.025)
+    if (shadow) {
+      ctx.shadowColor = `rgb(0 0 0 / ${shadow})`
+      ctx.shadowBlur = size * 0.4 * ctx.getTransform().a
     }
     ctx.font = fontCss(page.font, size)
-    lines.forEach((s, i) => write(s, y + line * (i + 0.5) + size * 0.34, i, page.text.trim() ? 1 : 0.5))
+    const full = page.text.trim() ? strength : strength * 0.6
+    drawPieces(ctx, pieces, { motion: page.motion, t, budget, size, strength: full, rtl })
     if (author) {
+      const plan = schedule(page.motion, pieces.length, budget)
+      const shown = page.motion === 'none' ? 1 : ease((t - plan.arrived + 0.3) / AUTHOR_SECONDS)
+      ctx.globalAlpha = 0.88 * strength * shown
+      ctx.textAlign = page.align
       ctx.font = fontCss(page.font, authorSize)
-      write(author, y + lines.length * line + authorSpace - authorSize * 0.3, lines.length, 0.85)
+      const base = y + lines.length * line + authorSpace - authorSize * 0.3
+      ctx.fillText(author, x, base + (1 - shown) * m * 0.015)
     }
     ctx.restore()
   }
-  return { paint, fits, parts: lines.length + (author ? 1 : 0) }
+  /** Seconds until the words, once begun, stop moving. */
+  const still = (budget: number) => {
+    const plan = schedule(page.motion, pieces.length, budget)
+    return Math.max(plan.still, plan.arrived + (author ? AUTHOR_SECONDS : 0))
+  }
+  const tall = lines.length * line + authorSpace
+  return { paint, fits, still, band: Math.min(0.42, tall / 2 / h) }
 }
 
-/** A page ready to draw: its artwork, and its words as a separate layer. */
-async function preparePage(page: QuotePage, size: SizeId, placeholder: boolean) {
+const AUTHOR_SECONDS = 0.6
+
+/** A moment in the words' arrival: `t` seconds after they began, arriving within `budget` seconds. */
+export interface WordsAt {
+  t: number
+  budget: number
+  /** Fades all the words together. */
+  strength?: number
+}
+const COMPLETE: WordsAt = { t: Infinity, budget: 1 }
+
+/**
+ * A page in two layers: the artwork at any moment, and the words. `keep` holds on to artwork that doesn't move,
+ * for drawing it many times.
+ */
+export async function pageLayers(
+  page: QuotePage,
+  size: SizeId,
+  o: { placeholder?: boolean; keep?: boolean } = {},
+) {
   const { w, h } = SIZES[size]
   const [photo] = await Promise.all([
     page.photo ? bitmapOf(page.photo) : null,
     loadFont(page.font, `${page.text}${page.text.toLocaleUpperCase()}${page.author}—${PLACEHOLDER}`),
   ])
-  const drawArt = (ctx: Ctx) => {
-    if (photo) return drawPhoto(ctx, w, h, photo, page.shade)
-    const template = getTemplate(page.template)
-    template.draw(ctx, w, h, template.palettes[page.palette] ?? template.palettes[0]!)
-  }
-  return { w, h, drawArt, layout: (ctx: Ctx) => layoutWords(ctx, w, h, page, placeholder) }
-}
+  const words = layoutWords(
+    document.createElement('canvas').getContext('2d')!,
+    w,
+    h,
+    page,
+    o.placeholder ?? false,
+  )
+  const template = getTemplate(page.template)
+  const palette = template.palettes[page.palette] ?? template.palettes[0]!
+  const scene = photo ? undefined : template.scene
 
-/** A page in two layers for the video: a finished picture of the artwork, and words that can be drawn moving. */
-export async function pageLayers(page: QuotePage, size: SizeId) {
-  const { w, h, drawArt, layout } = await preparePage(page, size, false)
-  const art = document.createElement('canvas')
-  art.width = w
-  art.height = h
-  const ctx = art.getContext('2d')!
-  drawArt(ctx)
-  const { paint, parts } = layout(ctx)
-  return { art, paint, parts }
+  const drawStill = (ctx: Ctx) => {
+    if (photo) drawPhoto(ctx, w, h, photo, page.shade)
+    else if (template.draw) template.draw(ctx, w, h, palette)
+    else vertical(ctx, w, h, [...palette.bg].reverse()) // a scene, on a device that can't draw scenes
+  }
+  let kept: HTMLCanvasElement | null = null
+  const drawFlat = (ctx: Ctx) => {
+    if (!o.keep) return drawStill(ctx)
+    if (!kept) {
+      kept = document.createElement('canvas')
+      kept.width = w
+      kept.height = h
+      drawStill(kept.getContext('2d')!)
+    }
+    ctx.drawImage(kept, 0, 0, w, h)
+  }
+  const drawArt = (ctx: Ctx, time: number) => {
+    const colours = [...palette.bg, ...palette.accents]
+    if (!scene || !drawScene(ctx, w, h, scene, colours, time, words.band)) drawFlat(ctx)
+  }
+  return { w, h, drawArt, ...words, isScene: Boolean(scene) }
 }
+export type PageLayers = Awaited<ReturnType<typeof pageLayers>>
 
 /**
  * Renders a page onto a new canvas, `width` pixels wide. `fits` is false when the quote is too long for the page.
@@ -119,7 +171,7 @@ export async function renderPage(
   size: SizeId,
   o: { width?: number; placeholder?: boolean; canvas?: HTMLCanvasElement; stale?: () => boolean } = {},
 ): Promise<{ canvas: HTMLCanvasElement; fits: boolean } | null> {
-  const { w, h, drawArt, layout } = await preparePage(page, size, o.placeholder ?? false)
+  const { w, h, drawArt, paint, fits } = await pageLayers(page, size, { placeholder: o.placeholder })
   if (o.stale?.()) return null
   const canvas = o.canvas ?? document.createElement('canvas')
   const scale = (o.width ?? w) / w
@@ -127,8 +179,7 @@ export async function renderPage(
   canvas.height = Math.round(h * scale)
   const ctx = canvas.getContext('2d')!
   ctx.scale(scale, scale)
-  drawArt(ctx)
-  const { paint, fits } = layout(ctx)
+  drawArt(ctx, STILL)
   paint(ctx)
   return { canvas, fits }
 }

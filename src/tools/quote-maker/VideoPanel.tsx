@@ -39,8 +39,11 @@ function useSource<T extends HTMLMediaElement>(file: File | null) {
 export function VideoPanel({
   project,
   update,
+  onBusy,
 }: {
   project: QuoteProject
+  /** Told when a video starts and stops being made. */
+  onBusy: (busy: boolean) => void
   update: (next: Partial<QuoteProject>) => void
 }) {
   const { video, music } = project
@@ -89,6 +92,7 @@ export function VideoPanel({
     setError(null)
     setMade(null)
     setProgress(0)
+    onBusy(true)
     try {
       const { makeVideo } = await import('./makeVideo')
       const out = await makeVideo(
@@ -105,6 +109,7 @@ export function VideoPanel({
           : 'The video couldn’t be made. Try fewer pages, or close other tabs to free up memory.',
       )
     } finally {
+      onBusy(false)
       if (job.current === controller) setProgress(null)
     }
   }
@@ -142,12 +147,15 @@ export function VideoPanel({
           <label className="mt-2 flex min-h-11 items-center gap-3 text-sm">
             <input
               type="checkbox"
-              checked={video.moving}
-              onChange={(e) => set({ moving: e.target.checked })}
+              checked={video.startFull}
+              onChange={(e) => set({ startFull: e.target.checked })}
               className="size-5 accent-image"
             />
-            Bring the words in line by line
+            Show the first quote straight away
           </label>
+          <p className="text-[13px] text-muted">
+            Gives the video a better cover picture in apps that use its first moment.
+          </p>
         </div>
 
         <div className="flex flex-col gap-3">
