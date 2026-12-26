@@ -150,6 +150,14 @@ export const tools: Tool[] = [
     load: () => import('./image-resize/ImageResize'),
   },
   {
+    id: 'quote-maker',
+    name: 'Quote maker',
+    category: 'image',
+    description: 'Turn quotes into beautiful pictures to share.',
+    keywords: ['quotes', 'text', 'poster', 'status', 'story', 'instagram', 'whatsapp', 'carousel', 'design'],
+    load: () => import('./quote-maker/QuoteMaker'),
+  },
+  {
     id: 'heic-to-jpg',
     name: 'HEIC → JPG',
     category: 'image',

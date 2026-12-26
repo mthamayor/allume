@@ -52,10 +52,24 @@ export default defineConfig(({ mode }) => ({
         // The app itself (pages, code, fonts, icons) is saved for offline use on first visit.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // Except the HEIC decoder (~3 MB): most people never need it (Safari decodes HEIC itself).
-        globIgnores: ['**/heic-to-*.js'],
+        // And the quote maker's fonts: each is saved when it's first used.
+        globIgnores: ['**/heic-to-*.js', '**/{space-grotesk,playfair-display,lora,caveat,anton}-*.woff{,2}'],
         navigateFallback: '/index.html',
         importScripts: ['/share-target.js'],
         runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin &&
+              /\/assets\/(space-grotesk|playfair-display|lora|caveat|anton)-[^/]+\.woff2?$/.test(
+                url.pathname,
+              ),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'quote-fonts',
+              expiration: { maxEntries: 40 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
           {
             // The HEIC decoder: saved the first time it's used, then works offline.
             urlPattern: ({ url }) => /\/assets\/heic-to-[\w-]+\.js$/.test(url.pathname),
