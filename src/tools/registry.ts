@@ -121,6 +121,15 @@ export const tools: Tool[] = [
     load: () => import('./crop-video/CropVideo'),
   },
   {
+    id: 'extract-audio',
+    name: 'Extract audio',
+    category: 'video',
+    description: 'Save the sound from a video as an audio file.',
+    keywords: ['mp3', 'm4a', 'wav', 'sound', 'music', 'song', 'voice', 'rip', 'mp4', 'mov', 'convert'],
+    accepts: ['video/*', '.mp4', '.mov', '.webm', '.mkv', '.m4v'],
+    load: () => import('./extract-audio/ExtractAudio'),
+  },
+  {
     id: 'image-resize',
     name: 'Resize image',
     category: 'image',

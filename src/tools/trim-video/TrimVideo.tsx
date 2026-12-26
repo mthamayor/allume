@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { JobProgress } from '../../components/JobProgress'
 import { SendTo } from '../../components/SendTo'
+import { TrimRange } from '../../components/TrimRange'
 import { DropZone, FieldLabel, Pill, SidePanel } from '../../components/ui'
 import { downloadBlob, formatBytes } from '../../lib/format'
 import { clearHandOff, peekHandOff } from '../../lib/handoff'
@@ -17,7 +18,6 @@ import {
 } from '../../lib/video'
 
 const TOOL_ID = 'trim-video'
-const MIN_LENGTH = 0.2
 
 /** Cut a video to the part you want. Fast mode is lossless and instant; exact mode cuts on the frame. */
 export default function TrimVideo() {
@@ -33,15 +33,6 @@ export default function TrimVideo() {
   const duration = meta?.duration ?? 0
   const start = range?.start ?? 0
   const end = range?.end ?? duration
-
-  const seek = (t: number) => {
-    if (player.current) player.current.currentTime = t
-  }
-  const set = (next: { start: number; end: number }) => {
-    reset()
-    setRange(next)
-  }
-  const now = () => player.current?.currentTime ?? 0
 
   const trim = async () => {
     if (!file) return
@@ -101,74 +92,16 @@ export default function TrimVideo() {
           className="max-h-[55vh] w-full rounded-[22px] bg-black"
         />
         {meta && (
-          <section aria-label="Trim" className="flex flex-col gap-3">
-            <div className="relative h-10">
-              <div className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded-full bg-surface" />
-              <div
-                className="absolute top-1/2 h-2 -translate-y-1/2 rounded-full bg-video"
-                style={{ left: `${(start / duration) * 100}%`, right: `${100 - (end / duration) * 100}%` }}
-              />
-              <label className="sr-only" htmlFor="trim-start">
-                Start time
-              </label>
-              <input
-                id="trim-start"
-                type="range"
-                className="dual-range absolute inset-0"
-                min={0}
-                max={duration}
-                step={0.1}
-                value={start}
-                onChange={(e) => {
-                  const v = Math.min(Number(e.target.value), end - MIN_LENGTH)
-                  set({ start: v, end })
-                  seek(v)
-                }}
-              />
-              <label className="sr-only" htmlFor="trim-end">
-                End time
-              </label>
-              <input
-                id="trim-end"
-                type="range"
-                className="dual-range absolute inset-0"
-                min={0}
-                max={duration}
-                step={0.1}
-                value={end}
-                onChange={(e) => {
-                  const v = Math.max(Number(e.target.value), start + MIN_LENGTH)
-                  set({ start, end: v })
-                  seek(v)
-                }}
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <button
-                type="button"
-                onClick={() => set({ start: Math.min(now(), end - MIN_LENGTH), end })}
-                className="rounded-2xl bg-surface p-3 hover:bg-edge"
-              >
-                <span className="block text-[13px] text-muted">Set start</span>
-                <span className="font-semibold tabular-nums">{formatTime(start)}</span>
-              </button>
-              <div className="rounded-2xl p-3">
-                <span className="block text-[13px] text-muted">Length</span>
-                <span className="font-semibold tabular-nums">{formatTime(end - start)}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => set({ start, end: Math.max(now(), start + MIN_LENGTH) })}
-                className="rounded-2xl bg-surface p-3 hover:bg-edge"
-              >
-                <span className="block text-[13px] text-muted">Set end</span>
-                <span className="font-semibold tabular-nums">{formatTime(end)}</span>
-              </button>
-            </div>
-            <p className="text-[13px] text-muted">
-              Drag the handles, or play the video and tap Start or End to set them at the current moment.
-            </p>
-          </section>
+          <TrimRange
+            duration={duration}
+            start={start}
+            end={end}
+            onChange={(next) => {
+              reset()
+              setRange(next)
+            }}
+            playerRef={player}
+          />
         )}
       </div>
 

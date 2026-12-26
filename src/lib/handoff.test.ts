@@ -16,12 +16,14 @@ describe('handoff', () => {
       'trim-video',
       'compress-video',
       'crop-video',
+      'extract-audio',
     ])
     expect(toolsAccepting(file('plot.kml')).map((t) => t.id)).toEqual(['land-measure'])
     expect(toolsAccepting(file('clip.mp4', 'video/mp4'), 'mp4-to-gif').map((t) => t.id)).toEqual([
       'trim-video',
       'compress-video',
       'crop-video',
+      'extract-audio',
     ])
     expect(toolsAccepting(file('IMG_0001.HEIC', '')).map((t) => t.id)).toEqual(['heic-to-jpg'])
     expect(toolsAccepting(file('scan.pdf', 'application/pdf')).map((t) => t.id)).toEqual([
